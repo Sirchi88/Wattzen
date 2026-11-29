@@ -138,6 +138,9 @@ export function Overview({
           </>
         }
         sub={`Bezahlte und bekommene Abschläge gegen deine tatsächlichen Kosten und deine Vergütung${custDiff.length ? ` – inklusive ${custDiff.map((c) => meterName(c.meter)).join(', ')}` : ''}.`}
+      
+        b={b}
+        days={t.days}
       />
 
       <div className="stats">

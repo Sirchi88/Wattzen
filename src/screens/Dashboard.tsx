@@ -187,7 +187,9 @@ export function Dashboard({ model, daily, weather, goEntry }: { model: Model; da
           <SaldoHero
             v={bil.saldo}
             eyebrow={<>Bilanz · Strom und Einspeisung</>}
-            sub={<>Ohne Abschläge hat dich der Strom netto {eur(bil.netto)} € gekostet (Kosten {eur(bil.kosten)} € − Vergütung {eur(bil.verguetung)} €).</>}
+            sub="Bezahlte und bekommene Abschläge gegen deine tatsächlichen Kosten und deine Vergütung."
+            b={bil}
+            days={t.days}
           />
           <BilanzDetails b={bil} info={tarifInfo(model, range.to - 1)} days={t.days} />
           {k.kostenEigene > 0 && <p className="lead">Eigene Zähler im Zeitraum: {eur(k.kostenEigene)} €</p>}

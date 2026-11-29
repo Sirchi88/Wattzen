@@ -109,20 +109,69 @@ export const money = (v: number, digits?: number) => `${v >= 0 ? '+' : '−'}${n
 const range = (lo: number, hi: number) => `${money(Math.min(lo, hi), 0)} bis ${money(Math.max(lo, hi), 0)}`
 
 /** Großer Bilanz-Block im Stil „BORN TO DRIFT“: Betrag in Gelb, darunter IM PLUS / IM MINUS. */
-export function SaldoHero({ v, eyebrow, sub }: { v: number; eyebrow: ReactNode; sub?: ReactNode }) {
+export function SaldoHero({ v, eyebrow, sub, b, days }: { v: number; eyebrow: ReactNode; sub?: ReactNode; b?: Bilanz; days?: number }) {
   const plus = v >= 0
   return (
     <div className="saldo-hero">
       <span className="eyebrow">{eyebrow}</span>
-      <h2 className="display">
-        <span className={plus ? 'hl' : ''}>
-          <Num v={v} digits={Math.abs(v) < 100 ? 2 : 0} sign />
-          {' €'}
-        </span>
-        <span className="display-2">{plus ? 'im Plus' : 'im Minus'}</span>
-      </h2>
-      {sub && <p className="hero-sub">{sub}</p>}
+      <div className="hero-pair">
+        <div className="hero-main">
+          <h2 className="display">
+            <span className={plus ? 'hl' : ''}>
+              <Num v={v} digits={Math.abs(v) < 100 ? 2 : 0} sign />
+              {' €'}
+            </span>
+            <span className="display-2">{plus ? 'im Plus' : 'im Minus'}</span>
+          </h2>
+          {sub && <p className="hero-sub">{sub}</p>}
+        </div>
+        {b && <NettoHero b={b} days={days ?? 0} />}
+      </div>
     </div>
+  )
+}
+
+/**
+ * Was dich der Strom im Zeitraum tatsächlich gekostet hat:
+ * Bezugskosten (Arbeitspreis + Grundgebühr) minus die Einspeisevergütung, die dir zusteht.
+ */
+export function NettoHero({ b, days }: { b: Bilanz; days: number }) {
+  const netto = b.netto
+  const proMonat = days > 0 ? (netto / days) * 30.44 : undefined
+  const ctNetto = b.bezug > 0 ? (netto / b.bezug) * 100 : undefined
+  return (
+    <section className="netto" aria-label="Tatsächliche Stromkosten">
+      <span className="label hl">Tatsächliche Stromkosten</span>
+      <span className="netto-v">
+        <Num v={netto} digits={Math.abs(netto) < 100 ? 2 : 0} />
+        <em>€</em>
+      </span>
+      <div className="netto-eq" aria-label={`Bezugskosten ${eur(b.kosten)} Euro minus Vergütung ${eur(b.verguetung)} Euro`}>
+        <span className="eq-term">
+          <b>{eur(b.kosten)} €</b>
+          <small>Bezugskosten</small>
+        </span>
+        <span className="eq-op" aria-hidden>
+          −
+        </span>
+        <span className="eq-term">
+          <b>{eur(b.verguetung)} €</b>
+          <small>Vergütung</small>
+        </span>
+      </div>
+      <div className="netto-facts">
+        {proMonat !== undefined && (
+          <span>
+            <b>{eur(proMonat)} €</b> pro Monat
+          </span>
+        )}
+        {ctNetto !== undefined && (
+          <span>
+            <b>{num(ctNetto, 2)} ct</b> pro kWh Bezug
+          </span>
+        )}
+      </div>
+    </section>
   )
 }
 
