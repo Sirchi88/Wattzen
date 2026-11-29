@@ -3,13 +3,14 @@ import { aggregate, aggregateCustom, intervalExtremes, kpis, plausibilitaet, typ
 import { bilanz, costTable } from '../calc/finance'
 import { customMeters, meterName } from '../calc/meters'
 import { wpEffizienz } from '../calc/smart'
-import { addMonths, dayOf, daysInMonth, fmtDay, fmtDayShort, MONTHS, MONTHS_LONG, parts } from '../lib/dates'
+import { addMonths, dayOf, fmtDay, fmtDayShort, MONTHS, MONTHS_LONG, parts } from '../lib/dates'
 import { energy, eur, kwhU, num, pct } from '../lib/format'
 import type { Model, RangeTab } from '../types'
 import { Badge, Days, Fold, IconChip, Info, Num, Ring } from '../ui/bits'
+import { Calendar, pickRange } from '../ui/Calendar'
 import type { WeatherState } from '../weather'
 import { useAnalysis } from './analysis'
-import { BilanzDetails, ContractHints, ForecastBasis, ForecastSaldo, SaldoHero, Tile } from './cards'
+import { tarifInfo, BilanzDetails, ContractHints, ForecastBasis, ForecastSaldo, SaldoHero, Tile } from './cards'
 import { Compare, Flow, ForecastBars, Trend } from './charts'
 
 const TABS: { value: RangeTab; label: string }[] = [
@@ -20,66 +21,6 @@ const TABS: { value: RangeTab; label: string }[] = [
   { value: 'zwei', label: '2 Jahre' },
   { value: 'custom', label: 'Benutzerdefiniert' },
 ]
-
-function Calendar({ daily, from, to, onPick }: { daily: Daily; from?: number; to?: number; onPick: (day: number) => void }) {
-  const init = parts(to ?? daily.end)
-  const [ym, setYm] = useState(init.y * 12 + init.m)
-  const y = Math.floor(ym / 12)
-  const m = ym - y * 12
-  const first = dayOf(y, m, 1)
-  const lead = (new Date(first * 864e5).getUTCDay() + 6) % 7
-  const n = daysInMonth(y, m)
-  const minYm = parts(daily.start).y * 12 + parts(daily.start).m
-  const maxYm = parts(daily.end).y * 12 + parts(daily.end).m
-  return (
-    <div className="card cal">
-      <div className="cal-head">
-        <button type="button" className="icon-btn" disabled={ym <= minYm} onClick={() => setYm(ym - 1)} aria-label="Vorheriger Monat">
-          ←
-        </button>
-        <span>
-          {MONTHS_LONG[m]} <span className="num">{y}</span>
-        </span>
-        <button type="button" className="icon-btn" disabled={ym >= maxYm} onClick={() => setYm(ym + 1)} aria-label="Nächster Monat">
-          →
-        </button>
-      </div>
-      <div className="cal-grid num">
-        {['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map((d) => (
-          <span key={d} className="cal-wd">
-            {d}
-          </span>
-        ))}
-        {Array.from({ length: lead }, (_, i) => (
-          <span key={`l${i}`} />
-        ))}
-        {Array.from({ length: n }, (_, i) => {
-          const day = first + i
-          const out = day < daily.start || day > daily.end
-          const sel = day === from || day === to
-          const between = from !== undefined && to !== undefined && day > from && day < to
-          const reading = daily.readingDays.has(day)
-          return (
-            <button
-              key={day}
-              type="button"
-              disabled={out}
-              className={`cal-day${sel ? ' sel' : ''}${between ? ' in' : ''}${reading ? ' rd' : ''}`}
-              aria-label={`${fmtDay(day)}${reading ? ', Ablesung' : ''}`}
-              aria-pressed={sel}
-              onClick={() => onPick(day)}
-            >
-              {i + 1}
-            </button>
-          )
-        })}
-      </div>
-      <p className="fineprint">
-        <i className="cal-dot" /> Tag mit Ablesung. Andere Tage werden linear interpoliert.
-      </p>
-    </div>
-  )
-}
 
 function Delta({ cur, prev, invert }: { cur: number; prev?: number; invert?: boolean }) {
   if (prev === undefined || Math.abs(prev) < 1e-6) return null
@@ -222,13 +163,7 @@ export function Dashboard({ model, daily, weather, goEntry }: { model: Model; da
           daily={daily}
           from={custom.from ?? range.from}
           to={custom.from !== undefined && custom.to === undefined ? undefined : range.to}
-          onPick={(day) =>
-            setCustom((c) => {
-              if (c.from === undefined || c.to !== undefined) return { from: day }
-              if (day === c.from) return c
-              return day < c.from ? { from: day, to: c.from } : { from: c.from, to: day }
-            })
-          }
+          onPick={(day) => setCustom((c) => pickRange(c, day))}
         />
       )}
 
@@ -254,7 +189,7 @@ export function Dashboard({ model, daily, weather, goEntry }: { model: Model; da
             eyebrow={<>Bilanz · Strom und Einspeisung</>}
             sub={<>Ohne Abschläge hat dich der Strom netto {eur(bil.netto)} € gekostet (Kosten {eur(bil.kosten)} € − Vergütung {eur(bil.verguetung)} €).</>}
           />
-          <BilanzDetails b={bil} />
+          <BilanzDetails b={bil} info={tarifInfo(model, range.to - 1)} days={t.days} />
           {k.kostenEigene > 0 && <p className="lead">Eigene Zähler im Zeitraum: {eur(k.kostenEigene)} €</p>}
 
           {k.ev !== undefined && (

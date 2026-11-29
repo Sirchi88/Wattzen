@@ -1,17 +1,18 @@
-import { ArrowRight } from 'lucide-react'
+import { ArrowRight, CalendarDays } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { aggregate, aggregateCustom, kpis, type Daily } from '../calc/engine'
-import { bilanz } from '../calc/finance'
+import { aggregate, kpis, type Daily } from '../calc/engine'
+import { bilanz, customBilanz } from '../calc/finance'
 import { customMeters, meterName } from '../calc/meters'
 import { addMonths, dayOf, fmtDay, parts } from '../lib/dates'
 import { energy, num } from '../lib/format'
 import type { Model, View } from '../types'
 import { Days, Seg } from '../ui/bits'
+import { Calendar, pickRange } from '../ui/Calendar'
 import type { WeatherState } from '../weather'
 import { useAnalysis } from './analysis'
-import { BilanzDetails, ContractHints, ForecastBasis, ForecastSaldo, LastReading, SaldoHero, Stat } from './cards'
+import { BilanzDetails, CustomLedger, tarifInfo, ContractHints, ForecastBasis, ForecastSaldo, LastReading, SaldoHero, Stat } from './cards'
 
-export type OvRange = 'last' | 'halb' | 'jahr'
+export type OvRange = 'last' | 'halb' | 'jahr' | 'custom'
 
 export function Overview({
   model, daily, weather, go, initialRange = 'jahr',
@@ -25,19 +26,34 @@ export function Overview({
   const an = useAnalysis(model, daily, weather)
   const today = an.today
   const [rng, setRng] = useState<OvRange>(initialRange)
+  const [custom, setCustom] = useState<{ from?: number; to?: number }>({})
+  const [calOpen, setCalOpen] = useState(false)
 
   const range = useMemo(() => {
     if (!daily.days.length) return { from: 0, to: 0 }
     const end = daily.end
     const pts = daily.series.bezug.filter((p) => p.day <= end)
     let from = dayOf(parts(end - 1).y, 0, 1)
+    let to = end
     if (rng === 'last') from = pts.length > 1 ? pts[pts.length - 2].day : daily.start
     if (rng === 'halb') from = addMonths(end, -6)
-    return { from: Math.max(from, daily.start), to: end }
-  }, [daily, rng])
+    if (rng === 'custom' && custom.from !== undefined && custom.to !== undefined) {
+      from = custom.from
+      to = Math.min(custom.to, end)
+    }
+    return { from: Math.max(from, daily.start), to: Math.max(Math.max(from, daily.start), to) }
+  }, [daily, rng, custom])
   const t = useMemo(() => aggregate(daily, range.from, range.to), [daily, range])
   const k = kpis(t)
   const b = bilanz(t)
+  const customs = customMeters(model).filter((c) => c.active)
+  const cb = useMemo(
+    () => customs.map((c) => customBilanz(daily, c, range.from, range.to)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [daily, range, model.meters],
+  )
+  const custDiff = cb.filter((c) => c.hatAbschlag && c.n > 0)
+  const saldo = b.saldo + custDiff.reduce((s, c) => s + c.diff, 0)
 
   if (!daily.days.length) {
     return (
@@ -68,8 +84,10 @@ export function Overview({
   const E = (v: number) => energy(v)
   const perDay = (v: number, n = t.days) => (n ? `${num(v / n, 2)} kWh/Tag` : undefined)
   const haus = t.nWp ? Math.max(0, t.bezug - t.wp) : undefined
-  const customs = customMeters(model).filter((c) => c.active)
-  const label = rng === 'last' ? 'Seit letzter Ablesung' : rng === 'halb' ? 'Letzte 6 Monate' : `Seit 1.1.${parts(range.to - 1).y}`
+  const label =
+    rng === 'last' ? 'Seit letzter Ablesung' : rng === 'halb' ? 'Letzte 6 Monate' : rng === 'custom' ? 'Individuell' : `Seit 1.1.${parts(range.to - 1).y}`
+  const waiting = rng === 'custom' && (custom.from === undefined || custom.to === undefined)
+  const on = (id: string) => model.meters.find((x) => x.id === id)?.active
 
   return (
     <section className="screen overview">
@@ -78,22 +96,48 @@ export function Overview({
       <Seg<OvRange>
         label="Zeitraum"
         value={rng}
-        onChange={setRng}
+        onChange={(v) => {
+          setRng(v)
+          if (v === 'custom') setCalOpen(true)
+        }}
         options={[
           { value: 'last', label: 'Letzte Ablesung' },
           { value: 'halb', label: 'Halbjahr' },
           { value: 'jahr', label: 'Seit 1.1.' },
+          { value: 'custom', label: 'Individuell' },
         ]}
       />
 
+      {rng === 'custom' && (calOpen || waiting) && (
+        <Calendar
+          daily={daily}
+          from={custom.from}
+          to={custom.to}
+          onPick={(day) => {
+            const next = pickRange(custom, day)
+            setCustom(next)
+            if (next.from !== undefined && next.to !== undefined) setCalOpen(false)
+          }}
+        />
+      )}
+      {rng === 'custom' && !calOpen && !waiting && (
+        <button type="button" className="btn" onClick={() => setCalOpen(true)}>
+          <CalendarDays size={14} aria-hidden /> Zeitraum ändern
+        </button>
+      )}
+
+      {waiting ? (
+        <p className="lead">Tippe im Kalender auf den ersten und dann auf den letzten Tag. Hervorgehobene Tage haben eine Ablesung.</p>
+      ) : (
+      <>
       <SaldoHero
-        v={b.saldo}
+        v={saldo}
         eyebrow={
           <>
             {label} · {fmtDay(range.from)} – {fmtDay(range.to)} · <Days n={t.days} />
           </>
         }
-        sub="Bezahlte und bekommene Abschläge gegen deine tatsächlichen Kosten und deine Vergütung."
+        sub={`Bezahlte und bekommene Abschläge gegen deine tatsächlichen Kosten und deine Vergütung${custDiff.length ? ` – inklusive ${custDiff.map((c) => meterName(c.meter)).join(', ')}` : ''}.`}
       />
 
       <div className="stats">
@@ -101,23 +145,21 @@ export function Overview({
         <Stat v={E(t.ze).v} digits={E(t.ze).digits} unit={E(t.ze).unit} label="Eingespeist" sub={perDay(t.ze)} />
         {t.nWp > 0 && <Stat v={E(t.wp).v} digits={E(t.wp).digits} unit={E(t.wp).unit} label="Wärmepumpe" sub={perDay(t.wp, t.nWp)} />}
         {haus !== undefined && <Stat v={E(haus).v} digits={E(haus).digits} unit={E(haus).unit} label="Haus ohne WP" sub={perDay(haus)} />}
+        {on('pv') && t.nPv > 0 && <Stat v={E(t.pv).v} digits={E(t.pv).digits} unit={E(t.pv).unit} label="PV-Ertrag" sub={perDay(t.pv, t.nPv)} />}
+        {on('wb') && t.nWb > 0 && <Stat v={E(t.wb).v} digits={E(t.wb).digits} unit={E(t.wb).unit} label="Wallbox" sub={perDay(t.wb, t.nWb)} />}
+        {on('wpWaerme') && k.jaz !== undefined && <Stat v={k.jaz} digits={2} unit="JAZ" label="WP-Effizienz" />}
+        {on('km') && t.nKm > 0 && <Stat v={t.km} digits={0} unit="km" label="Gefahren" sub={k.kwh100km !== undefined ? `${num(k.kwh100km, 1)} kWh/100 km` : undefined} />}
       </div>
 
-      <BilanzDetails b={b} />
+      <BilanzDetails b={b} info={tarifInfo(model, range.to - 1)} days={t.days} />
 
-      {customs.map((c) => {
-        const ct = aggregateCustom(daily, c.id, range.from, range.to)
-        if (!ct.n) return null
-        return (
-          <div className="card row-card" key={c.id}>
-            <span className="label">{meterName(c)}</span>
-            <b>
-              {num(ct.qty, Math.min(c.decimals, 2))} {c.unit}
-            </b>
-            {ct.kosten > 0 && <span className="muted">{num(ct.kosten, 2)} €</span>}
-          </div>
-        )
-      })}
+      {cb.length > 0 && (
+        <div className="ledger">
+          {cb.map((c) => (
+            <CustomLedger key={c.meter.id} c={c} days={t.days} daily={daily} model={model} />
+          ))}
+        </div>
+      )}
 
       {an.fc && (
         <div className="card">
@@ -135,6 +177,9 @@ export function Overview({
           <b className="hl">{num(k.ev, 0)} kWh</b>
           <span className="muted">{k.evQuote !== undefined ? `${num(k.evQuote * 100, 0)} % Eigenverbrauch` : ''}</span>
         </div>
+      )}
+
+      </>
       )}
 
       <p className="lead">

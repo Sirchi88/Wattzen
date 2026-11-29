@@ -1,6 +1,8 @@
 import { CalendarPlus, X } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
-import { contractHints, type Bilanz, type ContractHint } from '../calc/finance'
+import { feedInAt, tariffAt, validAt, type Daily } from '../calc/engine'
+import { contractHints, type Bilanz, type ContractHint, type CustomBilanz } from '../calc/finance'
+import { meterName } from '../calc/meters'
 import { makeIcs } from '../calc/ics'
 import type { SmartForecast } from '../calc/smart'
 import { saveFile, saveSettings } from '../db'
@@ -124,23 +126,96 @@ export function SaldoHero({ v, eyebrow, sub }: { v: number; eyebrow: ReactNode; 
   )
 }
 
-/** Strom und Einspeisung: was angefallen ist, was schon geflossen ist, Differenz. */
-export function BilanzDetails({ b }: { b: Bilanz }) {
+/** Aktuelle Preise und Beträge, die auf der Startseite neben der Bilanz stehen. */
+export interface TarifInfo {
+  /** Arbeitspreis ct/kWh */
+  ap?: number
+  /** Grundgebühr €/Monat */
+  grundMonat?: number
+  /** Abschlag Strom €/Monat */
+  abschlag?: number
+  /** Einspeisevergütung ct/kWh */
+  ct?: number
+  /** Abschlag Einspeisung €/Monat */
+  abEinsp?: number
+}
+
+const monate = (days: number) => num(days / 30.44, 1)
+
+/** Preise und Abschläge, die am Tag `day` gelten (sonst die zuletzt gültigen). */
+export function tarifInfo(model: Model, day: number): TarifInfo {
+  const last = <T extends { from: string }>(xs: T[]) => [...xs].sort((a, b) => (a.from < b.from ? 1 : -1))[0]
+  const t = tariffAt(model.tariffs, day) ?? last(model.tariffs.filter((x) => x.kind === 'haushalt'))
+  const a = validAt(model.abschlaege, day) ?? last(model.abschlaege)
+  const f = feedInAt(model.feedins, day) ?? last(model.feedins)
+  const fa = validAt(model.feedinAbschlaege, day) ?? last(model.feedinAbschlaege)
+  return { ap: t?.arbeitspreis, grundMonat: t?.grundgebuehr, abschlag: a?.betrag, ct: f?.ct, abEinsp: fa?.betrag }
+}
+
+/** Kleine Kennzeichen „31,40 ct/kWh · 14,50 €/Monat“ wie die Preisschilder der Vorlage. */
+function Chips({ items }: { items: (string | false | undefined)[] }) {
+  const list = items.filter(Boolean) as string[]
+  if (!list.length) return null
+  return (
+    <ul className="chips">
+      {list.map((c) => (
+        <li key={c}>{c}</li>
+      ))}
+    </ul>
+  )
+}
+
+/** Strom und Einspeisung: wie sich die Kosten zusammensetzen, was schon geflossen ist, Differenz. */
+export function BilanzDetails({ b, info, days }: { b: Bilanz; info: TarifInfo; days: number }) {
+  const apSchnitt = b.bezug > 0 ? (b.arbeit / b.bezug) * 100 : undefined
+  const ctSchnitt = b.einsp > 0 ? (b.verguetung / b.einsp) * 100 : undefined
   return (
     <div className="ledger">
       <section className="card ledger-card">
-        <h3 className="label">Strombezug</h3>
+        <div className="ledger-head">
+          <h3 className="label">Strombezug</h3>
+          <Chips
+            items={[
+              info.ap !== undefined && `${num(info.ap, 2)} ct/kWh`,
+              info.grundMonat !== undefined && `Grundgebühr ${num(info.grundMonat, 2)} €/Monat`,
+              info.abschlag !== undefined && `Abschlag ${num(info.abschlag, 2)} €/Monat`,
+            ]}
+          />
+        </div>
         <dl className="rows">
           <div>
             <dt>Bezogen</dt>
             <dd>{kwhU(b.bezug)}</dd>
           </div>
-          <div>
-            <dt>Kosten (Arbeitspreis + Grundgebühr)</dt>
+          <div className="part">
+            <dt>
+              Arbeitspreis
+              {apSchnitt !== undefined && <small>{num(apSchnitt, 2)} ct × {kwhU(b.bezug)}</small>}
+            </dt>
+            <dd>{eur(b.arbeit)} €</dd>
+          </div>
+          <div className="part">
+            <dt>
+              Grundgebühr
+              <small>
+                {info.grundMonat !== undefined ? `${num(info.grundMonat, 2)} € × ` : ''}
+                {monate(days)} Monate
+              </small>
+            </dt>
+            <dd>{eur(b.grund)} €</dd>
+          </div>
+          <div className="sum">
+            <dt>Kosten</dt>
             <dd>{eur(b.kosten)} €</dd>
           </div>
           <div>
-            <dt>Bezahlt (Abschläge, anteilig)</dt>
+            <dt>
+              Bezahlt
+              <small>
+                {info.abschlag !== undefined ? `Abschlag ${num(info.abschlag, 2)} € × ` : 'Abschläge, '}
+                {monate(days)} Monate (anteilig)
+              </small>
+            </dt>
             <dd>{eur(b.bezahlt)} €</dd>
           </div>
           {Math.abs(b.sonderStrom) > 0.005 && (
@@ -156,20 +231,42 @@ export function BilanzDetails({ b }: { b: Bilanz }) {
         </dl>
       </section>
       <section className="card ledger-card">
-        <h3 className="label">Einspeisung</h3>
+        <div className="ledger-head">
+          <h3 className="label">Einspeisung</h3>
+          <Chips
+            items={[
+              info.ct !== undefined && `${num(info.ct, 2)} ct/kWh`,
+              info.abEinsp !== undefined && `Abschlag ${num(info.abEinsp, 2)} €/Monat`,
+            ]}
+          />
+        </div>
         <dl className="rows">
           <div>
             <dt>Eingespeist</dt>
             <dd>{kwhU(b.einsp)}</dd>
           </div>
-          <div>
-            <dt>Vergütung</dt>
+          <div className="sum">
+            <dt>
+              Vergütung
+              {ctSchnitt !== undefined && <small>{num(ctSchnitt, 2)} ct × {kwhU(b.einsp)}</small>}
+            </dt>
             <dd>{eur(b.verguetung)} €</dd>
           </div>
           <div>
-            <dt>Bekommen (Abschläge, anteilig{Math.abs(b.sonderEinsp) > 0.005 ? ', Sonderzahlungen' : ''})</dt>
-            <dd>{eur(b.bekommen)} €</dd>
+            <dt>
+              Bekommen
+              <small>
+                {info.abEinsp !== undefined ? `Abschlag ${num(info.abEinsp, 2)} € × ${monate(days)} Monate (anteilig)` : 'Abschläge, anteilig'}
+              </small>
+            </dt>
+            <dd>{eur(b.bekommen - b.sonderEinsp)} €</dd>
           </div>
+          {Math.abs(b.sonderEinsp) > 0.005 && (
+            <div>
+              <dt>Sonderzahlungen</dt>
+              <dd>{money(b.sonderEinsp)}</dd>
+            </div>
+          )}
           <div className="total">
             <dt>{b.diffEinsp >= 0 ? 'Bekommst du noch' : 'Zu viel bekommen'}</dt>
             <dd className={b.diffEinsp >= 0 ? 'hl' : ''}>{money(b.diffEinsp)}</dd>
@@ -177,6 +274,98 @@ export function BilanzDetails({ b }: { b: Bilanz }) {
         </dl>
       </section>
     </div>
+  )
+}
+
+/** Eigener Zähler auf der Startseite – erscheint automatisch, sobald er angelegt ist. */
+export function CustomLedger({ c, days, daily, model }: { c: CustomBilanz; days: number; daily: Daily; model: Model }) {
+  const m = c.meter
+  const dd = Math.max(1, Math.min(m.decimals, 2))
+  const ab = c.meter.costs?.abschlaege.length ? c.meter.costs.abschlaege[c.meter.costs.abschlaege.length - 1] : undefined
+  const g = c.meter.costs?.grund.length ? c.meter.costs.grund[c.meter.costs.grund.length - 1] : undefined
+  const readings = (daily.series[m.id] ?? []).length
+  return (
+    <section className="card ledger-card">
+      <div className="ledger-head">
+        <h3 className="label with-icon">
+          <IconChip name={m.icon} color={m.color} size={26} />
+          {meterName(m)}
+        </h3>
+        <Chips
+          items={[
+            ...(c.meter.costs?.parts ?? []).map((p) => `${p.name} ${num(p.preis, 2)} €/${m.unit}`),
+            g && `Grundgebühr ${num(g.eurMonat, 2)} €/Monat`,
+            ab && `Abschlag ${num(ab.betrag, 2)} €/Monat`,
+          ]}
+        />
+      </div>
+      {c.n === 0 ? (
+        <p className="muted">
+          {readings === 0
+            ? `Noch kein Stand erfasst. Beim nächsten Ablesen erscheint ${meterName(m)} unter „Erfassen“.`
+            : 'Ab der zweiten Ablesung steht hier der Verbrauch.'}
+        </p>
+      ) : (
+        <dl className="rows">
+          <div>
+            <dt>
+              Verbrauch
+              <small>
+                {num(c.qty / c.n, dd)} {m.unit}/Tag
+              </small>
+            </dt>
+            <dd>
+              {num(c.qty, dd)} {m.unit}
+            </dd>
+          </div>
+          {c.parts.map((p) => (
+            <div className="part" key={p.name + p.preis}>
+              <dt>
+                {p.name}
+                <small>
+                  {num(p.preis, 2)} € × {num(p.menge, dd)} {m.unit}
+                  {p.minus ? ` (ohne ${meterName(model.meters.find((x) => x.id === p.minus) ?? { id: p.minus, name: p.minus, builtin: false })})` : ''}
+                </small>
+              </dt>
+              <dd>{eur(p.kosten)} €</dd>
+            </div>
+          ))}
+          {c.grund > 0 && (
+            <div className="part">
+              <dt>
+                Grundgebühr
+                <small>
+                  {g ? `${num(g.eurMonat, 2)} € × ` : ''}
+                  {monate(days)} Monate
+                </small>
+              </dt>
+              <dd>{eur(c.grund)} €</dd>
+            </div>
+          )}
+          {c.kosten > 0 && (
+            <div className="sum">
+              <dt>Kosten</dt>
+              <dd>{eur(c.kosten)} €</dd>
+            </div>
+          )}
+          {c.hatAbschlag && (
+            <>
+              <div>
+                <dt>
+                  Bezahlt
+                  <small>Abschläge, anteilig</small>
+                </dt>
+                <dd>{eur(c.bezahlt)} €</dd>
+              </div>
+              <div className="total">
+                <dt>{c.diff >= 0 ? 'Guthaben' : 'Noch offen'}</dt>
+                <dd className={c.diff >= 0 ? 'hl' : ''}>{money(c.diff)}</dd>
+              </div>
+            </>
+          )}
+        </dl>
+      )}
+    </section>
   )
 }
 

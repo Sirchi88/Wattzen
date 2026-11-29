@@ -1,6 +1,6 @@
 import { addMonths, fmtDayShort, monthStart, toDay } from '../lib/dates'
-import type { Model, Tariff } from '../types'
-import { aggregate, type Daily, type Totals } from './engine'
+import type { MeterConf, Model, Tariff } from '../types'
+import { aggregate, perDayOfMonth, type Daily, type Totals } from './engine'
 import { customMeters, meterName } from './meters'
 
 /* ───────────── Kostenaufstellung pro Monat ───────────── */
@@ -162,6 +162,10 @@ export interface Bilanz {
   bezug: number
   /** Stromkosten (Arbeitspreis × Bezug + Grundgebühren) */
   kosten: number
+  /** davon Arbeitspreis × Bezug */
+  arbeit: number
+  /** davon Grundgebühren (Strom und WP-Tarif) */
+  grund: number
   /** Abschläge, anteilig nach Tagen */
   bezahlt: number
   /** Sonderzahlungen Strom: + bekommen, − bezahlt */
@@ -187,14 +191,74 @@ export interface Bilanz {
  * und bin ich damit im Plus oder im Minus? Abschläge zählen anteilig nach Tagen, Sonderzahlungen am Zahltag.
  */
 export function bilanz(t: Totals): Bilanz {
-  const kosten = t.kHaus + t.kWP + t.kWB + t.kGrund + t.kWPGrund
+  const arbeit = t.kHaus + t.kWP + t.kWB
+  const grund = t.kGrund + t.kWPGrund
+  const kosten = arbeit + grund
   const diffStrom = t.abStrom + t.sonderStrom - kosten
   const bekommen = t.abEinsp + t.sonderEinsp
   const diffEinsp = t.verg - bekommen
   return {
-    bezug: t.bezug, kosten, bezahlt: t.abStrom, sonderStrom: t.sonderStrom, diffStrom,
+    bezug: t.bezug, kosten, arbeit, grund, bezahlt: t.abStrom, sonderStrom: t.sonderStrom, diffStrom,
     einsp: t.ze, verguetung: t.verg, bekommen, sonderEinsp: t.sonderEinsp, diffEinsp,
     saldo: diffStrom + diffEinsp,
     netto: kosten - t.verg,
+  }
+}
+
+/* ───────────── Eigene Zähler auf der Startseite ───────────── */
+
+export interface CustomBilanz {
+  meter: MeterConf
+  /** Menge im Zeitraum */
+  qty: number
+  /** Tage mit Daten */
+  n: number
+  grund: number
+  /** Preisbestandteile mit Menge und Kosten */
+  parts: { name: string; preis: number; menge: number; kosten: number; minus?: string }[]
+  kosten: number
+  /** Abschläge anteilig nach Tagen */
+  bezahlt: number
+  /** > 0 Guthaben */
+  diff: number
+  hatAbschlag: boolean
+}
+
+/** Verbrauch, Kostenaufstellung und Abschläge eines eigenen Zählers im Zeitraum [from, to). */
+export function customBilanz(daily: Daily, meter: MeterConf, from: number, to: number): CustomBilanz {
+  const c = daily.custom[meter.id]
+  const costs = meter.costs
+  const a = Math.max(from, daily.start)
+  const b = Math.min(to, daily.end)
+  let qty = 0
+  let n = 0
+  let grund = 0
+  let bezahlt = 0
+  const parts = new Map<string, { name: string; preis: number; menge: number; kosten: number; minus?: string }>()
+  for (let day = a; day < b; day++) {
+    const i = day - daily.start
+    for (const ab of costs?.abschlaege ?? [])
+      if (toDay(ab.from) <= day && (!ab.to || toDay(ab.to) >= day)) bezahlt += perDayOfMonth(ab.betrag, day)
+    if (!c || Number.isNaN(c.qty[i])) continue
+    const q = c.qty[i]
+    qty += q
+    n++
+    grund += c.grund[i]
+    for (const p of costs?.parts ?? []) {
+      if (toDay(p.from) > day || (p.to && toDay(p.to) < day)) continue
+      const other = p.minus ? daily.custom[p.minus]?.qty[i] : undefined
+      const menge = Math.max(0, q - (other === undefined || Number.isNaN(other) ? 0 : other))
+      const key = `${p.name}|${p.preis}|${p.minus ?? ''}`
+      const cur = parts.get(key) ?? { name: p.name, preis: p.preis, menge: 0, kosten: 0, minus: p.minus }
+      cur.menge += menge
+      cur.kosten += menge * p.preis
+      parts.set(key, cur)
+    }
+  }
+  const list = [...parts.values()]
+  const kosten = grund + list.reduce((s, p) => s + p.kosten, 0)
+  return {
+    meter, qty, n, grund, parts: list, kosten, bezahlt, diff: bezahlt - kosten,
+    hatAbschlag: (costs?.abschlaege.length ?? 0) > 0,
   }
 }

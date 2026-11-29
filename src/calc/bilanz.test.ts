@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import type { MeterConf } from '../types'
 import { toDay } from '../lib/dates'
 import { aggregate, computeDaily } from './engine'
-import { bilanz } from './finance'
+import { bilanz, customBilanz } from './finance'
 import { mergeMeters, orderedGroups } from './meters'
 import { GERMANY, smartForecast } from './smart'
 import { model, rd, tarif } from './testutil'
@@ -25,6 +26,8 @@ describe('Bilanz: bezogen, bezahlt, eingespeist, bekommen', () => {
   it('rechnet Kosten und anteilige Abschläge', () => {
     expect(b.bezug).toBeCloseTo(310)
     expect(b.kosten).toBeCloseTo(310 * 0.3 + 12.4)
+    expect(b.arbeit).toBeCloseTo(93)
+    expect(b.grund).toBeCloseTo(12.4)
     // voller Monat = voller Abschlag
     expect(b.bezahlt).toBeCloseTo(100)
     // Sonderzahlung im Zeitraum zählt, die im März nicht
@@ -79,5 +82,48 @@ describe('Standard-Zähler', () => {
     const fields = orderedGroups(mergeMeters([])).flatMap((g) => g.meters)
     expect(fields.map((f) => f.id)).toEqual(['bezug', 'einsp', 'wp'])
     expect(fields.every((f) => f.decimals === 2)).toBe(true)
+  })
+})
+
+describe('Eigene Zähler: Bilanz auf der Startseite', () => {
+  const wasser: MeterConf = {
+    id: 'c_w', builtin: false, group: 'eigene', name: 'Wasser', icon: 'droplet', color: 'wasser', unit: 'm³', decimals: 3,
+    active: true, order: 0,
+    costs: {
+      grund: [{ id: 'g', from: '2026-01-01', eurMonat: 3.1 }],
+      parts: [
+        { id: 'p1', from: '2026-01-01', name: 'Frischwasser', preis: 2 },
+        { id: 'p2', from: '2026-01-01', name: 'Abwasser', preis: 3, minus: 'c_g' },
+      ],
+      abschlaege: [{ id: 'a', from: '2026-01-01', betrag: 40 }],
+    },
+  }
+  const garten: MeterConf = { ...wasser, id: 'c_g', name: 'Garten', costs: { grund: [], parts: [], abschlaege: [] } }
+  const m = model({
+    meters: [wasser, garten],
+    readings: [
+      rd('2026-02-01', { bezug: 0, einsp: 0, c_w: 100, c_g: 10 }),
+      rd('2026-03-01', { bezug: 200, einsp: 0, c_w: 114, c_g: 12 }),
+    ],
+  })
+  const b = customBilanz(computeDaily(m), m.meters.find((x) => x.id === 'c_w')!, toDay('2026-02-01'), toDay('2026-03-01'))
+
+  it('rechnet Menge, Preisbestandteile mit Abzug und Grundgebühr', () => {
+    expect(b.qty).toBeCloseTo(14)
+    expect(b.n).toBe(28)
+    expect(b.grund).toBeCloseTo(3.1)
+    const fw = b.parts.find((p) => p.name === 'Frischwasser')!
+    const aw = b.parts.find((p) => p.name === 'Abwasser')!
+    expect(fw.menge).toBeCloseTo(14)
+    expect(fw.kosten).toBeCloseTo(28)
+    expect(aw.menge).toBeCloseTo(12)
+    expect(aw.kosten).toBeCloseTo(36)
+    expect(b.kosten).toBeCloseTo(3.1 + 28 + 36)
+  })
+
+  it('stellt anteilige Abschläge dagegen', () => {
+    expect(b.bezahlt).toBeCloseTo(40)
+    expect(b.diff).toBeCloseTo(40 - 67.1)
+    expect(b.hatAbschlag).toBe(true)
   })
 })

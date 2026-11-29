@@ -1573,6 +1573,8 @@ html.kb .toast-zone {
 }
 .cal-day.rd {
   color: var(--fg);
+  font-weight: 700;
+  box-shadow: inset 0 0 0 1.5px var(--acc);
 }
 .cal-day.rd::after,
 .cal-dot {
@@ -2514,4 +2516,75 @@ i[class*='f-'] {
 }
 .empty .display {
   font-size: clamp(48px, 14vw, 84px);
+}
+
+/* ───────── WATTZEN 3.1: Kostenaufstellung, Preisschilder, eigene Zähler ───────── */
+.ledger-head {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.label.with-icon {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chips li {
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--card-2);
+  font: 600 11px/1.2 var(--sans);
+  letter-spacing: 0.04em;
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.rows dt small {
+  display: block;
+  margin-top: 1px;
+  font-size: 12px;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+.rows div.part dt {
+  padding-left: 12px;
+  border-left: 2px solid var(--line-2);
+}
+.rows div.sum {
+  border-top: 1px dashed var(--line-2);
+}
+.rows div.sum dt,
+.rows div.sum dd {
+  color: var(--fg);
+  font-weight: 600;
+}
+.overview > .btn {
+  align-self: flex-start;
+}
+.overview > .cal {
+  align-self: stretch;
+  max-width: 420px;
+}
+
+/* Zeitraum-Wahl auf der Startseite: alle vier Optionen sichtbar */
+.overview > .seg {
+  display: grid;
+  grid-template-columns: repeat(4, auto);
+  align-self: stretch;
+  border-radius: 22px;
+  overflow: visible;
+}
+.overview > .seg button {
+  height: auto;
+  min-height: 38px;
+  padding: 6px 8px;
+  white-space: normal;
+  line-height: 1.2;
+  letter-spacing: 0.1em;
+  border-radius: 18px;
 }
