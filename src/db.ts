@@ -1,12 +1,13 @@
 import Dexie, { type Table } from 'dexie'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { buildDemo } from './calc/demo'
-import { builtinDefaults, customMeters, mergeMeters } from './calc/meters'
+import { builtinDefaults, customMeters, mergeMeters, OPTIONAL_BUILTINS } from './calc/meters'
 import { todayIso } from './lib/dates'
 import { parseNum } from './lib/format'
 import {
   DEFAULT_SETTINGS,
-  type Abschlag, type FeedIn, type House, type MeterChange, type MeterConf, type Model, type Reading, type Settings, type Tariff,
+  type Abschlag, type FeedIn, type House, type MeterChange, type MeterConf, type Model, type Reading, type Settings,
+  type Sonderzahlung, type Tariff,
 } from './types'
 
 export interface WeatherRow {
@@ -31,6 +32,7 @@ export class WattzenDB extends Dexie {
   feedins!: Table<FeedIn, string>
   abschlaege!: Table<Abschlag, string>
   feedinAbschlaege!: Table<Abschlag, string>
+  sonderzahlungen!: Table<Sonderzahlung, string>
   meterChanges!: Table<MeterChange, string>
   meters!: Table<MeterConf, string>
   settings!: Table<{ key: string; value: Settings }, string>
@@ -86,6 +88,32 @@ export class WattzenDB extends Dexie {
           await tx.table('settings').put({ key: 'main', value: v })
         }
       })
+    // Version 3: Sonderzahlungen. Erfasst werden standardmäßig nur noch Bezug, Einspeisung und Wärmepumpe;
+    // WechselRichter- und Wallbox-Felder werden ausgeblendet (ihre Werte bleiben erhalten). kWh mit 2 Nachkommastellen.
+    this.version(3)
+      .stores({
+        readings: 'id, date',
+        tariffs: 'id, from',
+        feedins: 'id, from',
+        abschlaege: 'id, from',
+        meterChanges: 'id, date',
+        settings: 'key',
+        meters: 'id',
+        feedinAbschlaege: 'id, from',
+        sonderzahlungen: 'id, date',
+        weather: 'date',
+        meta: 'key',
+      })
+      .upgrade(async (tx) => {
+        const defs = builtinDefaults()
+        for (const id of OPTIONAL_BUILTINS) {
+          const cur = (await tx.table('meters').get(id)) as MeterConf | undefined
+          await tx.table('meters').put({ ...(cur ?? defs.find((d) => d.id === id)!), active: false })
+        }
+        const s = (await tx.table('settings').get('main')) as { key: string; value: Record<string, unknown> } | undefined
+        if (s?.value && (s.value.kwhDecimals === undefined || s.value.kwhDecimals === -1))
+          await tx.table('settings').put({ key: 'main', value: { ...s.value, kwhDecimals: 2 } })
+      })
   }
 }
 
@@ -107,18 +135,19 @@ export const withDefaults = (s?: Partial<Settings>): Settings => ({
 /** Alle Daten live aus IndexedDB. `undefined`, solange geladen wird. */
 export function useModel(): Model | undefined {
   return useLiveQuery(async () => {
-    const [readings, tariffs, feedins, abschlaege, feedinAbschlaege, changes, meters, s] = await Promise.all([
+    const [readings, tariffs, feedins, abschlaege, feedinAbschlaege, sonderzahlungen, changes, meters, s] = await Promise.all([
       db.readings.orderBy('date').toArray(),
       db.tariffs.orderBy('from').toArray(),
       db.feedins.orderBy('from').toArray(),
       db.abschlaege.orderBy('from').toArray(),
       db.feedinAbschlaege.orderBy('from').toArray(),
+      db.sonderzahlungen.orderBy('date').toArray(),
       db.meterChanges.orderBy('date').toArray(),
       db.meters.toArray(),
       db.settings.get('main'),
     ])
     return {
-      readings, tariffs, feedins, abschlaege, feedinAbschlaege, changes,
+      readings, tariffs, feedins, abschlaege, feedinAbschlaege, sonderzahlungen, changes,
       meters: mergeMeters(meters),
       settings: withDefaults(s?.value),
     }
@@ -152,10 +181,12 @@ export function applyTheme(theme: Settings['theme']) {
   }
   const t = theme === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : theme
   document.documentElement.dataset.theme = t
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', t === 'light' ? '#F4F4F1' : '#0A0A0B')
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', t === 'light' ? '#F3F3F1' : '#141414')
 }
 
-const DATA_TABLES = () => [db.readings, db.tariffs, db.feedins, db.abschlaege, db.feedinAbschlaege, db.meterChanges, db.meters]
+const DATA_TABLES = () => [
+  db.readings, db.tariffs, db.feedins, db.abschlaege, db.feedinAbschlaege, db.sonderzahlungen, db.meterChanges, db.meters,
+]
 
 /* ───────────── Datei-Ausgabe ───────────── */
 
@@ -174,13 +205,14 @@ export function saveFile(name: string, text: string, type: string) {
 
 interface BackupFile {
   app: 'wattzen'
-  version: 2
+  version: 3
   exportedAt: string
   readings: Reading[]
   tariffs: Tariff[]
   feedins: FeedIn[]
   abschlaege: Abschlag[]
   feedinAbschlaege: Abschlag[]
+  sonderzahlungen: Sonderzahlung[]
   meterChanges: MeterChange[]
   meters: MeterConf[]
   settings: Settings
@@ -188,9 +220,9 @@ interface BackupFile {
 
 export function exportJson(m: Model) {
   const file: BackupFile = {
-    app: 'wattzen', version: 2, exportedAt: new Date().toISOString(),
+    app: 'wattzen', version: 3, exportedAt: new Date().toISOString(),
     readings: m.readings, tariffs: m.tariffs, feedins: m.feedins, abschlaege: m.abschlaege,
-    feedinAbschlaege: m.feedinAbschlaege, meterChanges: m.changes, meters: m.meters, settings: m.settings,
+    feedinAbschlaege: m.feedinAbschlaege, sonderzahlungen: m.sonderzahlungen, meterChanges: m.changes, meters: m.meters, settings: m.settings,
   }
   saveFile(`wattzen-backup-${todayIso()}.json`, JSON.stringify(file, null, 2), 'application/json')
 }
@@ -229,6 +261,7 @@ export async function importJson(text: string): Promise<number> {
     await db.feedins.bulkPut(f.feedins ?? [])
     await db.abschlaege.bulkPut(f.abschlaege ?? [])
     await db.feedinAbschlaege.bulkPut(f.feedinAbschlaege ?? [])
+    await db.sonderzahlungen.bulkPut(f.sonderzahlungen ?? [])
     await db.meterChanges.bulkPut(f.meterChanges ?? [])
     await db.meters.bulkPut(meters)
     await db.settings.put({ key: 'main', value: { ...withDefaults(f.settings), onboarded: true } })
@@ -285,6 +318,7 @@ export async function loadDemo() {
     await db.feedins.bulkPut(demo.feedins)
     await db.abschlaege.bulkPut(demo.abschlaege)
     await db.feedinAbschlaege.bulkPut(demo.feedinAbschlaege)
+    await db.sonderzahlungen.bulkPut(demo.sonderzahlungen)
     await db.meters.bulkPut(demo.meters)
     await db.weather.bulkPut(demo.weather.map((w) => ({ ...w, src: 'demo' })))
     await db.meta.put({ key: 'weather', loc: 'demo', label: 'Demo-Ort', climate: demo.climate })

@@ -1,5 +1,5 @@
-import '@fontsource-variable/geist'
-import '@fontsource-variable/geist-mono'
+import '@fontsource-variable/inter'
+import '@fontsource/anton/400.css'
 import '@fontsource/caveat/500.css'
 import './styles.css'
 import { StrictMode } from 'react'

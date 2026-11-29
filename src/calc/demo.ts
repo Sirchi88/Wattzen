@@ -1,5 +1,5 @@
 import { dayOf, fromDay, parts, toDay } from '../lib/dates'
-import type { Abschlag, FeedIn, House, MeterConf, Reading, Tariff } from '../types'
+import type { Abschlag, FeedIn, House, MeterConf, Reading, Sonderzahlung, Tariff } from '../types'
 import { builtinDefaults } from './meters'
 import { doy, GERMANY } from './smart'
 
@@ -21,6 +21,7 @@ export interface DemoData {
   feedins: FeedIn[]
   abschlaege: Abschlag[]
   feedinAbschlaege: Abschlag[]
+  sonderzahlungen: Sonderzahlung[]
   meters: MeterConf[]
   house: House
   /** simuliertes Wetter passend zu den Werten */
@@ -40,7 +41,7 @@ export function buildDemo(todayIso: string): DemoData {
   const rand = rng(20241)
   const end = toDay(todayIso)
   const start = end - 742
-  const r1 = (v: number) => Math.round(v * 10) / 10
+  const r1 = (v: number) => Math.round(v * 100) / 100
   const r3 = (v: number) => Math.round(v * 1000) / 1000
   const kwp = 9.8
 
@@ -134,6 +135,7 @@ export function buildDemo(todayIso: string): DemoData {
   const defaults = builtinDefaults()
   const on = (id: string): MeterConf => ({ ...defaults.find((d) => d.id === id)!, active: true })
   const meters: MeterConf[] = [
+    ...['pv', 'wrImport', 'wrEinsp', 'wrHaus', 'spLaden', 'spEntladen', 'wb'].map(on),
     on('wpWaerme'),
     on('km'),
     {
@@ -177,6 +179,9 @@ export function buildDemo(todayIso: string): DemoData {
       { id: 'demo-a2', from: iso(y, 0, 15), betrag: 182 },
     ],
     feedinAbschlaege: [{ id: 'demo-fa1', from: iso(y, 0, 28), betrag: 22 }],
+    sonderzahlungen: [
+      { id: 'demo-s1', date: iso(y, 8, 12), betrag: 88, richtung: 'bekommen', bereich: 'strom', notiz: 'Bonus Versorger' },
+    ],
     meters,
     house: {
       plz: '', ort: 'Demo-Ort', kwp, azimut: 0, neigung: 30, inbetrieb: fromDay(start - 1190), speicherKwh: 10,

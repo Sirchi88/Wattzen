@@ -1,6 +1,6 @@
 import { addMonths, fmtDayShort, monthStart, toDay } from '../lib/dates'
 import type { Model, Tariff } from '../types'
-import { aggregate, type Daily } from './engine'
+import { aggregate, type Daily, type Totals } from './engine'
 import { customMeters, meterName } from './meters'
 
 /* ───────────── Kostenaufstellung pro Monat ───────────── */
@@ -153,4 +153,48 @@ export function ablesungFaellig(m: Model, today: number) {
   if (!m.readings.length) return false
   const first = monthStart(today)
   return !m.readings.some((r) => toDay(r.date) >= first)
+}
+
+/* ───────────── Bilanz: bezogen, bezahlt, eingespeist, bekommen ───────────── */
+
+export interface Bilanz {
+  /** Strombezug */
+  bezug: number
+  /** Stromkosten (Arbeitspreis × Bezug + Grundgebühren) */
+  kosten: number
+  /** Abschläge, anteilig nach Tagen */
+  bezahlt: number
+  /** Sonderzahlungen Strom: + bekommen, − bezahlt */
+  sonderStrom: number
+  /** > 0 Guthaben beim Strom */
+  diffStrom: number
+  einsp: number
+  /** Einspeisevergütung (Einspeisung × Vergütungssatz) */
+  verguetung: number
+  /** Einspeise-Abschläge anteilig + Sonderzahlungen Einspeisung */
+  bekommen: number
+  sonderEinsp: number
+  /** > 0 du bekommst noch Geld für die Einspeisung */
+  diffEinsp: number
+  /** Gesamt: > 0 im Plus, < 0 im Minus */
+  saldo: number
+  /** Ohne Abschläge: was der Strom netto gekostet hat (Kosten − Vergütung) */
+  netto: number
+}
+
+/**
+ * Wie viel habe ich bezogen und dafür schon bezahlt, wie viel eingespeist und dafür schon bekommen –
+ * und bin ich damit im Plus oder im Minus? Abschläge zählen anteilig nach Tagen, Sonderzahlungen am Zahltag.
+ */
+export function bilanz(t: Totals): Bilanz {
+  const kosten = t.kHaus + t.kWP + t.kWB + t.kGrund + t.kWPGrund
+  const diffStrom = t.abStrom + t.sonderStrom - kosten
+  const bekommen = t.abEinsp + t.sonderEinsp
+  const diffEinsp = t.verg - bekommen
+  return {
+    bezug: t.bezug, kosten, bezahlt: t.abStrom, sonderStrom: t.sonderStrom, diffStrom,
+    einsp: t.ze, verguetung: t.verg, bekommen, sonderEinsp: t.sonderEinsp, diffEinsp,
+    saldo: diffStrom + diffEinsp,
+    netto: kosten - t.verg,
+  }
 }

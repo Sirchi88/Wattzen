@@ -10,7 +10,7 @@ import { Dashboard } from './screens/Dashboard'
 import { Entry } from './screens/Entry'
 import { History } from './screens/History'
 import { Onboarding } from './screens/Onboarding'
-import { Overview } from './screens/Overview'
+import { Overview, type OvRange } from './screens/Overview'
 import type { View } from './types'
 import { haptic, setHaptics, ToastHost, Wordmark } from './ui/bits'
 import { Splash } from './ui/Splash'
@@ -31,6 +31,7 @@ export function App() {
   const [view, setView] = useState<View>()
   const [editId, setEditId] = useState<string>()
   const [splash, setSplash] = useState(!splashShown)
+  const [ovRange, setOvRange] = useState<OvRange>('jahr')
   const daily = useMemo(() => (model ? computeDaily(model) : undefined), [model])
   const weather = useWeather(model?.settings.house, daily && daily.days.length ? daily.start : undefined)
 
@@ -65,6 +66,7 @@ export function App() {
   const cur: View = view ?? start
   const go = (v: View) => {
     haptic()
+    if (v !== 'overview') setOvRange('jahr')
     setEditId(undefined)
     setView(v)
     window.scrollTo({ top: 0 })
@@ -84,10 +86,19 @@ export function App() {
         </header>
 
         <main key={cur + (editId ?? '')} className="main">
-          {cur === 'overview' && <Overview model={model} daily={daily} weather={weather} go={go} />}
+          {cur === 'overview' && <Overview key={ovRange} model={model} daily={daily} weather={weather} go={go} initialRange={ovRange} />}
           {cur === 'dash' && <Dashboard model={model} daily={daily} weather={weather} goEntry={() => go('entry')} />}
           {cur === 'entry' && (
-            <Entry model={model} series={daily.series} editId={editId} onDone={() => go('history')} />
+            <Entry
+              model={model}
+              series={daily.series}
+              editId={editId}
+              onDone={() => go('history')}
+              onSaved={() => {
+                setOvRange('last')
+                go('overview')
+              }}
+            />
           )}
           {cur === 'history' && (
             <History

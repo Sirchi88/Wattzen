@@ -1,124 +1,153 @@
 import { ArrowRight } from 'lucide-react'
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { aggregate, aggregateCustom, kpis, type Daily } from '../calc/engine'
+import { bilanz } from '../calc/finance'
 import { customMeters, meterName } from '../calc/meters'
-import { dayOf, parts } from '../lib/dates'
-import { energy, eurDigits, kwhU, num } from '../lib/format'
+import { addMonths, dayOf, fmtDay, parts } from '../lib/dates'
+import { energy, num } from '../lib/format'
 import type { Model, View } from '../types'
-import { Num, Ring } from '../ui/bits'
+import { Days, Seg } from '../ui/bits'
 import type { WeatherState } from '../weather'
 import { useAnalysis } from './analysis'
-import { ContractHints, ForecastBasis, ForecastSaldo, LastReading, Tile } from './cards'
+import { BilanzDetails, ContractHints, ForecastBasis, ForecastSaldo, LastReading, SaldoHero, Stat } from './cards'
 
-export function Overview({ model, daily, weather, go }: { model: Model; daily: Daily; weather?: WeatherState; go: (v: View) => void }) {
+export type OvRange = 'last' | 'halb' | 'jahr'
+
+export function Overview({
+  model, daily, weather, go, initialRange = 'jahr',
+}: {
+  model: Model
+  daily: Daily
+  weather?: WeatherState
+  go: (v: View) => void
+  initialRange?: OvRange
+}) {
   const an = useAnalysis(model, daily, weather)
   const today = an.today
-  const y0 = daily.days.length ? dayOf(parts(daily.end - 1).y, 0, 1) : 0
-  const t = useMemo(() => aggregate(daily, y0, daily.end), [daily, y0])
+  const [rng, setRng] = useState<OvRange>(initialRange)
+
+  const range = useMemo(() => {
+    if (!daily.days.length) return { from: 0, to: 0 }
+    const end = daily.end
+    const pts = daily.series.bezug.filter((p) => p.day <= end)
+    let from = dayOf(parts(end - 1).y, 0, 1)
+    if (rng === 'last') from = pts.length > 1 ? pts[pts.length - 2].day : daily.start
+    if (rng === 'halb') from = addMonths(end, -6)
+    return { from: Math.max(from, daily.start), to: end }
+  }, [daily, rng])
+  const t = useMemo(() => aggregate(daily, range.from, range.to), [daily, range])
   const k = kpis(t)
-  const year = daily.days.length ? parts(daily.end - 1).y : parts(today).y
+  const b = bilanz(t)
 
   if (!daily.days.length) {
     return (
       <section className="screen narrow empty">
         <ContractHints model={model} today={today} />
-        <div className="empty-mark" aria-hidden />
-        <h2>{model.readings.length ? 'Noch eine Ablesung, dann gibt’s die erste Auswertung.' : 'Noch keine Ablesung.'}</h2>
+        <span className="label">{model.readings.length ? 'Erste Ablesung gespeichert' : 'Willkommen'}</span>
+        <h2 className="display">
+          {model.readings.length ? (
+            <>
+              Noch <span className="hl">eine</span> Ablesung.
+            </>
+          ) : (
+            <>
+              Leg <span className="hl">los.</span>
+            </>
+          )}
+        </h2>
         <p>
           WATTZEN rechnet mit den Unterschieden zwischen zwei Zählerständen. {model.readings.length ? <LastReading model={model} today={today} /> : null}
         </p>
         <button type="button" className="btn primary" onClick={() => go('entry')}>
-          Ablesung erfassen
+          Ablesung erfassen <ArrowRight size={14} aria-hidden />
         </button>
       </section>
     )
   }
 
-  const pd = (v: number, n = t.days) => (n ? `${num(v / n, 1)} kWh/Tag` : undefined)
-  const e = (v: number) => energy(v)
+  const E = (v: number) => energy(v)
+  const perDay = (v: number, n = t.days) => (n ? `${num(v / n, 2)} kWh/Tag` : undefined)
+  const haus = t.nWp ? Math.max(0, t.bezug - t.wp) : undefined
   const customs = customMeters(model).filter((c) => c.active)
-  const kwp = model.settings.house.kwp
+  const label = rng === 'last' ? 'Seit letzter Ablesung' : rng === 'halb' ? 'Letzte 6 Monate' : `Seit 1.1.${parts(range.to - 1).y}`
 
   return (
     <section className="screen overview">
       <ContractHints model={model} today={today} />
 
-      <p className="lead">
-        <LastReading model={model} today={today} />
-      </p>
+      <Seg<OvRange>
+        label="Zeitraum"
+        value={rng}
+        onChange={setRng}
+        options={[
+          { value: 'last', label: 'Letzte Ablesung' },
+          { value: 'halb', label: 'Halbjahr' },
+          { value: 'jahr', label: 'Seit 1.1.' },
+        ]}
+      />
 
-      <div className="card hero-card">
-        <div className="hero">
-          <span className="eyebrow">Netto-Bilanz {year} · seit 1.1.</span>
-          <span className="hero-num">
-            <Num v={k.bilanz} digits={eurDigits(k.bilanz)} />
-            <em>€</em>
-          </span>
-          <span className="muted num">
-            Strom {num(k.kosten, 0)} € − Vergütung {num(t.verg, 0)} €
-          </span>
-          {k.kostenEigene > 0 && <span className="muted num">Eigene Zähler zusätzlich {num(k.kostenEigene, 0)} €</span>}
-        </div>
-        {k.ev !== undefined && (
-          <div className="pvhome">
-            <span className="eyebrow acc">PV ins Haus statt ins Netz</span>
-            <span className="pv-num">
-              <Num v={e(k.ev).v} digits={e(k.ev).digits} />
-              <em>{e(k.ev).unit}</em>
-            </span>
-            <span className="muted num">Gegenwert {num(t.ersparnis, 0)} €</span>
+      <SaldoHero
+        v={b.saldo}
+        eyebrow={
+          <>
+            {label} · {fmtDay(range.from)} – {fmtDay(range.to)} · <Days n={t.days} />
+          </>
+        }
+        sub="Bezahlte und bekommene Abschläge gegen deine tatsächlichen Kosten und deine Vergütung."
+      />
+
+      <div className="stats">
+        <Stat v={E(t.bezug).v} digits={E(t.bezug).digits} unit={E(t.bezug).unit} label="Bezogen" sub={perDay(t.bezug)} />
+        <Stat v={E(t.ze).v} digits={E(t.ze).digits} unit={E(t.ze).unit} label="Eingespeist" sub={perDay(t.ze)} />
+        {t.nWp > 0 && <Stat v={E(t.wp).v} digits={E(t.wp).digits} unit={E(t.wp).unit} label="Wärmepumpe" sub={perDay(t.wp, t.nWp)} />}
+        {haus !== undefined && <Stat v={E(haus).v} digits={E(haus).digits} unit={E(haus).unit} label="Haus ohne WP" sub={perDay(haus)} />}
+      </div>
+
+      <BilanzDetails b={b} />
+
+      {customs.map((c) => {
+        const ct = aggregateCustom(daily, c.id, range.from, range.to)
+        if (!ct.n) return null
+        return (
+          <div className="card row-card" key={c.id}>
+            <span className="label">{meterName(c)}</span>
+            <b>
+              {num(ct.qty, Math.min(c.decimals, 2))} {c.unit}
+            </b>
+            {ct.kosten > 0 && <span className="muted">{num(ct.kosten, 2)} €</span>}
           </div>
-        )}
-      </div>
-
-      <div className="rings">
-        <Ring value={k.autarkie} label="Autarkie" color="acc" />
-        <Ring value={k.evQuote} label="Eigenverbrauch" color="pv" />
-        {t.nWp > 0 && <Ring value={k.pvAnteilWP} label="PV-Anteil WP" color="wp" />}
-        {t.nWb > 0 && <Ring value={k.pvAnteilWB} label="PV-Anteil Wallbox" color="wb" />}
-      </div>
+        )
+      })}
 
       {an.fc && (
         <div className="card">
           <div className="card-head">
-            <h2>Prognose bis 31.12.{an.fc.year}</h2>
+            <h2 className="label">Hochrechnung bis 31.12.{an.fc.year}</h2>
             <ForecastBasis fc={an.fc} />
           </div>
-          <ForecastSaldo fc={an.fc} model={model} compact />
+          <ForecastSaldo fc={an.fc} model={model} />
         </div>
       )}
 
-      <div className="tiles">
-        {t.nPv > 0 && (
-          <Tile icon="sun" color="pv" label="PV-Ertrag" value={e(t.pv).v} digits={e(t.pv).digits} unit={e(t.pv).unit}
-            sub={kwp ? `${num(t.pv / kwp, 0)} kWh/kWp` : pd(t.pv, t.nPv)} />
-        )}
-        <Tile icon="zap" color="netz" label="Netzbezug" value={e(t.bezug).v} digits={e(t.bezug).digits} unit={e(t.bezug).unit} sub={pd(t.bezug)} />
-        <Tile icon="export" color="einsp" label="Einspeisung" value={e(t.ze).v} digits={e(t.ze).digits} unit={e(t.ze).unit} sub={pd(t.ze)} />
-        {t.nSp > 0 && (
-          <Tile icon="battery" color="speicher" label="Speicher" value={e(t.spE).v} digits={e(t.spE).digits} unit={e(t.spE).unit}
-            sub={k.spEff !== undefined ? `entladen · ${num(k.spEff * 100, 0)} % Wirkungsgrad` : undefined} />
-        )}
-        {t.nWp > 0 && <Tile icon="thermo" color="wp" label="Wärmepumpe" value={e(t.wp).v} digits={e(t.wp).digits} unit={e(t.wp).unit} sub={pd(t.wp, t.nWp)} />}
-        {t.nWb > 0 && <Tile icon="plug" color="wb" label="Wallbox" value={e(t.wb).v} digits={e(t.wb).digits} unit={e(t.wb).unit} sub={pd(t.wb, t.nWb)} />}
-        <Tile icon="house" color="haus" label="Haus" value={e(t.haus).v} digits={e(t.haus).digits} unit={e(t.haus).unit} sub={pd(t.haus)} />
-        {customs.map((c) => {
-          const ct = aggregateCustom(daily, c.id, y0, daily.end)
-          if (!ct.n) return null
-          return (
-            <Tile key={c.id} icon={c.icon} color={c.color} label={meterName(c)} value={ct.qty} digits={Math.min(c.decimals, 1)} unit={c.unit}
-              sub={`${num(ct.qty / ct.n, Math.max(1, Math.min(c.decimals, 2)))} ${c.unit}/Tag${ct.kosten ? ` · ${num(ct.kosten, 0)} €` : ''}`} />
-          )
-        })}
-      </div>
-
-      <button type="button" className="btn wide" onClick={() => go('dash')}>
-        Zur Auswertung <ArrowRight size={16} aria-hidden />
-      </button>
-      {an.check?.alarm && (
-        <p className="note warn">PV-Ertrag lag zwei Monate in Folge unter 85 % des wetterbasierten Solls – Verschmutzung, Defekt oder Verschattung? Details in der Auswertung.</p>
+      {k.ev !== undefined && (
+        <div className="card row-card">
+          <span className="label">PV ins Haus statt ins Netz</span>
+          <b className="hl">{num(k.ev, 0)} kWh</b>
+          <span className="muted">{k.evQuote !== undefined ? `${num(k.evQuote * 100, 0)} % Eigenverbrauch` : ''}</span>
+        </div>
       )}
-      <p className="fineprint center">Werte seit 1.1.{year} · {kwhU(t.bezug)} Netzbezug in {t.days} Tagen</p>
+
+      <p className="lead">
+        <LastReading model={model} today={today} />
+      </p>
+      <div className="btn-row">
+        <button type="button" className="btn primary" onClick={() => go('entry')}>
+          Ablesung erfassen <ArrowRight size={14} aria-hidden />
+        </button>
+        <button type="button" className="btn" onClick={() => go('dash')}>
+          Auswertung <ArrowRight size={14} aria-hidden />
+        </button>
+      </div>
     </section>
   )
 }

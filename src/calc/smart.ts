@@ -1,4 +1,4 @@
-import { addMonths, dayOf, daysInMonth, monthStart, parts } from '../lib/dates'
+import { addMonths, dayOf, daysInMonth, monthStart, parts, toDay } from '../lib/dates'
 import type { Model } from '../types'
 import { aggregate, aggregateCustom, customCostDay, feedInAt, grundProTag, kpis, tariffAt, wpSeparatAm, type Daily } from './engine'
 import { abschlagSumme } from './forecast'
@@ -388,7 +388,14 @@ export function smartForecast(daily: Daily, m: Model, ctx: Ctx): SmartForecast |
     (clim.source === 'de' ? 0.03 : 0)
 
   const cut = Math.min(Math.max(today + 1, from), yearEnd)
-  const gezahlt = abschlagSumme(m.abschlaege, from, cut)
+  // Sonderzahlungen im Jahr: + bekommen, − bezahlt
+  const sonder = (bereich: 'strom' | 'einspeisung') =>
+    (m.sonderzahlungen ?? [])
+      .filter((z) => z.bereich === bereich && toDay(z.date) >= from && toDay(z.date) < yearEnd)
+      .reduce((s2, z) => s2 + (z.richtung === 'bezahlt' ? -z.betrag : z.betrag), 0)
+  const sonderStrom = sonder('strom')
+  const sonderEinsp = sonder('einspeisung')
+  const gezahlt = abschlagSumme(m.abschlaege, from, cut) + sonderStrom
   const kommend = abschlagSumme(m.abschlaege, cut, yearEnd)
   const kostenJahr = istK.kosten + fy.kosten
   const strom: Saldo = {
@@ -399,9 +406,9 @@ export function smartForecast(daily: Daily, m: Model, ctx: Ctx): SmartForecast |
   }
 
   const vergJahr = ist.verg + fy.verg
-  const einsp = m.feedinAbschlaege.length
+  const einsp = m.feedinAbschlaege.length || sonderEinsp || m.feedins.length
     ? (() => {
-        const erhalten = abschlagSumme(m.feedinAbschlaege, from, cut)
+        const erhalten = abschlagSumme(m.feedinAbschlaege, from, cut) + sonderEinsp
         const komm = abschlagSumme(m.feedinAbschlaege, cut, yearEnd)
         const saldo = vergJahr - erhalten - komm
         return { verg: vergJahr, erhalten, kommend: komm, saldo, lo: saldo - fy.verg * spanne, hi: saldo + fy.verg * spanne }
@@ -427,9 +434,9 @@ export function smartForecast(daily: Daily, m: Model, ctx: Ctx): SmartForecast |
     })
 
   const gesamtD =
-    (m.abschlaege.length ? strom.differenz : 0) - (einsp?.saldo ?? 0) + eigene.reduce((a, e) => a + (e.gezahlt + e.kommend > 0 ? e.differenz : 0), 0)
+    (m.abschlaege.length || sonderStrom ? strom.differenz : 0) - (einsp?.saldo ?? 0) + eigene.reduce((a, e) => a + (e.gezahlt + e.kommend > 0 ? e.differenz : 0), 0)
   const spread =
-    (m.abschlaege.length ? strom.hi - strom.differenz : 0) +
+    (m.abschlaege.length || sonderStrom ? strom.hi - strom.differenz : 0) +
     (einsp ? einsp.hi - einsp.saldo : 0) +
     eigene.reduce((a, e) => a + (e.hi - e.differenz), 0)
 

@@ -3,7 +3,7 @@ import Dexie from 'dexie'
 import { describe, expect, it } from 'vitest'
 import { WattzenDB } from './db'
 
-describe('IndexedDB-Migration Version 1 → 2', () => {
+describe('IndexedDB-Migration Version 1 → 3', () => {
   it('übernimmt Ablesungen, Tarife und Einstellungen und verschiebt den Kilometerstand', async () => {
     const name = 'wattzen-migration-test'
     const v1 = new Dexie(name)
@@ -23,7 +23,7 @@ describe('IndexedDB-Migration Version 1 → 2', () => {
 
     const db = new WattzenDB(name)
     await db.open()
-    expect(db.verno).toBe(2)
+    expect(db.verno).toBe(3)
     const rs = await db.readings.orderBy('date').toArray()
     expect(rs).toHaveLength(2)
     expect(rs[0].values).toEqual({ bezug: 100, einsp: 50, wrEinsp: 70, km: 41000 })
@@ -38,6 +38,13 @@ describe('IndexedDB-Migration Version 1 → 2', () => {
     expect(s.onboarded).toBe(true)
     expect('showKm' in s).toBe(false)
     expect(await db.feedinAbschlaege.count()).toBe(0)
+    // Version 3: WechselRichter und Wallbox ausgeblendet, Werte bleiben in den Ablesungen
+    expect((await db.meters.get('wrEinsp'))?.active).toBe(false)
+    expect((await db.meters.get('wb'))?.active).toBe(false)
+    expect(await db.meters.get('wp')).toBeUndefined()
+    expect(rs[0].values.wrEinsp).toBe(70)
+    expect(s.kwhDecimals).toBe(2)
+    expect(await db.sonderzahlungen.count()).toBe(0)
     db.close()
   })
 })

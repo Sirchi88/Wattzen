@@ -126,7 +126,7 @@ export function EntryForm({
           {g.meters.map((f) => {
             const i = fields.indexOf(f)
             const c = valid ? checkField(series[f.id] ?? [], model.readings, model, f.id, date, vals[f.id], ignoreId) : {}
-            const d = f.unit === 'kWh' ? 1 : f.decimals
+            const d = f.decimals
             const err = tried && f.required && vals[f.id] === undefined
             const subId = `s-${f.id}`
             return (
@@ -196,12 +196,14 @@ export function EntryForm({
 }
 
 export function Entry({
-  model, series, editId, onDone,
+  model, series, editId, onDone, onSaved,
 }: {
   model: Model
   series: Series
   editId?: string
   onDone: () => void
+  /** nach dem Speichern einer neuen Ablesung, sobald es eine Auswertung gibt */
+  onSaved: () => void
 }) {
   const [n, setN] = useState(0)
   const toast = useToast()
@@ -219,8 +221,11 @@ export function Entry({
             onDone()
           } else {
             toast(`Gespeichert · ${fmtDay(toDay(r.date))}`)
-            setN((x) => x + 1)
-            window.scrollTo({ top: 0 })
+            if (model.readings.length >= 1) onSaved()
+            else {
+              setN((x) => x + 1)
+              window.scrollTo({ top: 0 })
+            }
           }
         }}
       />

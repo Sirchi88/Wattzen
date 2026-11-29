@@ -1,6 +1,6 @@
 # WATTZEN
 
-Energie-Tracker fürs eigene Haus: Zählerstände in unregelmäßigen Abständen eintragen, die App rechnet Verbräuche, Kosten, Vergütung und die Herkunft des Stroms (PV oder Netz) für Wärmepumpe und Wallbox aus.
+Energie-Tracker fürs eigene Haus: Netzbezug, Einspeisung und Wärmepumpe in unregelmäßigen Abständen eintragen. Die Startseite zeigt, was du bezogen und dafür bezahlt hast, was du eingespeist und dafür bekommen hast – und ob du damit im Plus oder im Minus bist. Optional lassen sich WechselRichter, Wallbox und eigene Zähler (z. B. Wasser) dazuschalten.
 
 Installierbare PWA, offline-fähig, ohne Backend und ohne Login. Alle Daten liegen lokal im Browser (IndexedDB).
 

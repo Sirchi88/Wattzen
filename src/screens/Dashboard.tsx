@@ -1,15 +1,15 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { aggregate, aggregateCustom, intervalExtremes, kpis, plausibilitaet, type Daily, type Totals } from '../calc/engine'
-import { costTable } from '../calc/finance'
+import { bilanz, costTable } from '../calc/finance'
 import { customMeters, meterName } from '../calc/meters'
 import { wpEffizienz } from '../calc/smart'
 import { addMonths, dayOf, daysInMonth, fmtDay, fmtDayShort, MONTHS, MONTHS_LONG, parts } from '../lib/dates'
-import { energy, eur, eurDigits, kwhU, num, pct } from '../lib/format'
+import { energy, eur, kwhU, num, pct } from '../lib/format'
 import type { Model, RangeTab } from '../types'
 import { Badge, Days, Fold, IconChip, Info, Num, Ring } from '../ui/bits'
 import type { WeatherState } from '../weather'
 import { useAnalysis } from './analysis'
-import { ContractHints, ForecastBasis, ForecastSaldo, Tile } from './cards'
+import { BilanzDetails, ContractHints, ForecastBasis, ForecastSaldo, SaldoHero, Tile } from './cards'
 import { Compare, Flow, ForecastBars, Trend } from './charts'
 
 const TABS: { value: RangeTab; label: string }[] = [
@@ -116,6 +116,12 @@ export function Dashboard({ model, daily, weather, goEntry }: { model: Model; da
   const [custom, setCustom] = useState<{ from?: number; to?: number }>({})
   const tabsRef = useRef<HTMLDivElement>(null)
   const an = useAnalysis(model, daily, weather)
+  useEffect(() => {
+    const bar = tabsRef.current
+    const el = bar?.querySelector<HTMLElement>('button.on')
+    if (bar && el) bar.scrollLeft = el.offsetLeft - (bar.clientWidth - el.clientWidth) / 2
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   const range = useMemo(() => {
     const end = daily.end
@@ -139,6 +145,7 @@ export function Dashboard({ model, daily, weather, goEntry }: { model: Model; da
 
   const t = useMemo(() => aggregate(daily, range.from, range.to), [daily, range])
   const k = useMemo(() => kpis(t), [t])
+  const bil = useMemo(() => bilanz(t), [t])
   const prev: Totals | undefined = useMemo(() => {
     if (!s.yoy || tab === 'zwei') return undefined
     const pf = addMonths(range.from, -12)
@@ -242,48 +249,34 @@ export function Dashboard({ model, daily, weather, goEntry }: { model: Model; da
         <div className="dash-body" key={`${tab}-${range.from}-${range.to}`}>
           {tab === 'jahr' && <ContractHints model={model} today={an.today} />}
 
-          <div className="card hero-card">
-            <div className="hero">
-              <span className="eyebrow">Netto-Bilanz Strom</span>
-              <span className="hero-num">
-                <Num v={k.bilanz} digits={eurDigits(k.bilanz)} />
-                <em>€</em>
+          <SaldoHero
+            v={bil.saldo}
+            eyebrow={<>Bilanz · Strom und Einspeisung</>}
+            sub={<>Ohne Abschläge hat dich der Strom netto {eur(bil.netto)} € gekostet (Kosten {eur(bil.kosten)} € − Vergütung {eur(bil.verguetung)} €).</>}
+          />
+          <BilanzDetails b={bil} />
+          {k.kostenEigene > 0 && <p className="lead">Eigene Zähler im Zeitraum: {eur(k.kostenEigene)} €</p>}
+
+          {k.ev !== undefined && (
+            <div className="card pvhome">
+              <span className="label hl">PV ins Haus statt ins Netz</span>
+              <span className="pv-num">
+                <Num v={E(k.ev).v} digits={E(k.ev).digits} />
+                <em>{E(k.ev).unit}</em>
               </span>
+              <div className="quota" role="img" aria-label={`Eigenverbrauchsquote ${pct(k.evQuote ?? 0)} Prozent`}>
+                <i style={{ width: `${Math.min(100, Math.max(0, (k.evQuote ?? 0) * 100))}%` }} />
+              </div>
               <Rows
                 rows={[
-                  ['Bezugskosten', `${eur(k.kosten)} €`],
-                  ['Einspeisevergütung', `−${eur(t.verg)} €`],
-                  k.kostenEigene > 0 && ['Eigene Zähler', `${eur(k.kostenEigene)} €`],
-                  t.nPv > 0 && ['Ersparnis durch PV', <span className="acc">{eur(t.ersparnis)} €</span>],
+                  ['Eigenverbrauchsquote', k.evQuote !== undefined ? `${pct(k.evQuote)} %` : '–'],
+                  [`Gegenwert${ap ? ` bei ${num(ap * 100, 1)} ct/kWh` : ''}`, `${eur(t.ersparnis)} €`],
                 ]}
               />
-              <Delta cur={k.bilanz} prev={pk?.bilanz} />
+              {k.pvTeilweise && <p className="fineprint">PV-Ertrag liegt nur für {t.nPv} von {t.days} Tagen vor.</p>}
+              <Delta cur={k.ev} prev={pk?.ev} invert />
             </div>
-            <div className="pvhome">
-              <span className="eyebrow acc">PV ins Haus statt ins Netz</span>
-              {k.ev !== undefined ? (
-                <>
-                  <span className="pv-num">
-                    <Num v={E(k.ev).v} digits={E(k.ev).digits} />
-                    <em>{E(k.ev).unit}</em>
-                  </span>
-                  <div className="quota" role="img" aria-label={`Eigenverbrauchsquote ${pct(k.evQuote ?? 0)} Prozent`}>
-                    <i style={{ width: `${Math.min(100, Math.max(0, (k.evQuote ?? 0) * 100))}%` }} />
-                  </div>
-                  <Rows
-                    rows={[
-                      ['Eigenverbrauchsquote', k.evQuote !== undefined ? `${pct(k.evQuote)} %` : '–'],
-                      [`Gegenwert${ap ? ` bei ${num(ap * 100, 1)} ct/kWh` : ''}`, `${eur(t.ersparnis)} €`],
-                    ]}
-                  />
-                  {k.pvTeilweise && <p className="fineprint">PV-Ertrag liegt nur für {t.nPv} von {t.days} Tagen vor.</p>}
-                  <Delta cur={k.ev} prev={pk?.ev} invert />
-                </>
-              ) : (
-                <p className="muted">Sobald zwei Ablesungen den PV-Ertrag enthalten, steht hier dein Eigenverbrauch.</p>
-              )}
-            </div>
-          </div>
+          )}
 
           {warnings.map((w) => (
             <p className="note warn" key={w}>
@@ -291,12 +284,12 @@ export function Dashboard({ model, daily, weather, goEntry }: { model: Model; da
             </p>
           ))}
 
-          <div className="rings card">
+          {(t.nPv > 0 || t.nWb > 0) && <div className="rings card">
             <Ring value={k.autarkie} label="Autarkie" color="acc" />
             <Ring value={k.evQuote} label="Eigenverbrauch" color="pv" />
             {t.nWp > 0 && <Ring value={k.pvAnteilWP} label="PV-Anteil WP" color="wp" sub={<Badge kind="geschätzt" />} />}
             {t.nWb > 0 && <Ring value={k.pvAnteilWB} label="PV-Anteil Wallbox" color="wb" sub={<Badge kind="geschätzt" />} />}
-          </div>
+          </div>}
 
           <h2 className="sec-title">Energie</h2>
           <div className="tiles">

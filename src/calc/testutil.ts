@@ -7,7 +7,7 @@ export const tarif = (from: string, ap: number, grund = 0, extra: Partial<Tariff
   id: `t${id++}`, kind: 'haushalt', from, arbeitspreis: ap, grundgebuehr: grund, ...extra,
 })
 export const model = (p: Partial<Model> & { s?: Partial<Settings> }): Model => ({
-  readings: [], changes: [], tariffs: [], feedins: [], abschlaege: [], feedinAbschlaege: [],
+  readings: [], changes: [], tariffs: [], feedins: [], abschlaege: [], feedinAbschlaege: [], sonderzahlungen: [],
   ...p,
   meters: mergeMeters(p.meters ?? []),
   settings: { ...DEFAULT_SETTINGS, ...p.s },

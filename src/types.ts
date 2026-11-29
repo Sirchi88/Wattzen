@@ -61,6 +61,19 @@ export interface Abschlag extends Period {
   betrag: number
 }
 
+/** Einmalige Zahlung, z. B. Bonus oder Gutschrift des Versorgers. */
+export interface Sonderzahlung {
+  id: string
+  date: IsoDate
+  /** € (immer positiv) */
+  betrag: number
+  /** 'bekommen' = Geld an mich, 'bezahlt' = Geld von mir */
+  richtung: 'bekommen' | 'bezahlt'
+  /** Zuordnung zur Bilanz */
+  bereich: 'strom' | 'einspeisung'
+  notiz?: string
+}
+
 export interface MeterChange {
   id: string
   meter: string
@@ -192,7 +205,7 @@ export const DEFAULT_SETTINGS: Settings = {
   splashDauer: 1,
   startView: 'overview',
   defaultRange: 'jahr',
-  kwhDecimals: -1,
+  kwhDecimals: 2,
   mwh: false,
   haptics: true,
   heizgrenze: 15,
@@ -212,6 +225,7 @@ export interface Model {
   feedins: FeedIn[]
   abschlaege: Abschlag[]
   feedinAbschlaege: Abschlag[]
+  sonderzahlungen: Sonderzahlung[]
   meters: MeterConf[]
   settings: Settings
 }

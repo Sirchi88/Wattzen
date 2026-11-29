@@ -4,7 +4,7 @@ import {
 } from 'lucide-react'
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { advise } from '../calc/advice'
-import type { Daily } from '../calc/engine'
+import { feedInAt, tariffAt, validAt, type Daily } from '../calc/engine'
 import { contractHints } from '../calc/finance'
 import { readingReminder } from '../calc/ics'
 import { GROUPS, meterName, orderedGroups } from '../calc/meters'
@@ -13,7 +13,7 @@ import {
 } from '../db'
 import { fmtDay, MONTHS, toDay, todayIso } from '../lib/dates'
 import { eur, num, stand } from '../lib/format'
-import { DEFAULT_FACTORS, type GroupKey, type House as HouseT, type MeterConf, type Model, type RangeTab, type Settings, type SplitMethod, type Tariff } from '../types'
+import { DEFAULT_FACTORS, type GroupKey, type House as HouseT, type MeterConf, type Model, type RangeTab, type Settings, type Sonderzahlung, type SplitMethod, type Tariff } from '../types'
 import { Confirm, Field, IconChip, NumInput, Seg, Toggle, useToast } from '../ui/bits'
 import { geocode, type Place, type WeatherState } from '../weather'
 import { contractIcs } from './cards'
@@ -329,13 +329,49 @@ function TariffsPage({ model, openMeter }: { model: Model; openMeter: (id: strin
   const s = model.settings
   const hints = contractHints(model, toDay(todayIso()), true)
   const customs = model.meters.filter((m) => !m.builtin)
+  const heute = toDay(todayIso())
+  const tNow = tariffAt(model.tariffs, heute) ?? [...model.tariffs].filter((t) => t.kind === 'haushalt').pop()
+  const aNow = validAt(model.abschlaege, heute)
+  const fNow = feedInAt(model.feedins, heute) ?? model.feedins[model.feedins.length - 1]
+  const faNow = validAt(model.feedinAbschlaege, heute)
+  const sonderJahr = model.sonderzahlungen.filter((z) => z.date.slice(0, 4) === todayIso().slice(0, 4))
   return (
     <div className="sub">
-      <Group title="Stromtarif" help="Tarifwechsel innerhalb eines Zeitraums werden tagesgenau anteilig gerechnet.">
+      <section className="card now-card" aria-label="Was du aktuell zahlst und bekommst">
+        <span className="label">Aktuell pro Monat</span>
+        <div className="now-grid">
+          <div>
+            <b>{aNow ? `${num(aNow.betrag, 2)} €` : '–'}</b>
+            <span className="label">Abschlag Strom</span>
+          </div>
+          <div>
+            <b>{tNow ? `${num(tNow.grundgebuehr, 2)} €` : '–'}</b>
+            <span className="label">Grundgebühr</span>
+          </div>
+          <div>
+            <b>{tNow ? `${num(tNow.arbeitspreis, 2)} ct` : '–'}</b>
+            <span className="label">pro kWh Bezug</span>
+          </div>
+          <div>
+            <b>{faNow ? `${num(faNow.betrag, 2)} €` : '–'}</b>
+            <span className="label">Abschlag Einspeisung</span>
+          </div>
+          <div>
+            <b>{fNow ? `${num(fNow.ct, 2)} ct` : '–'}</b>
+            <span className="label">pro kWh Einspeisung</span>
+          </div>
+          <div>
+            <b>{sonderJahr.length ? `${num(sonderJahr.reduce((s2, z) => s2 + (z.richtung === 'bezahlt' ? -z.betrag : z.betrag), 0), 2)} €` : '–'}</b>
+            <span className="label">Sonderzahlungen {todayIso().slice(0, 4)}</span>
+          </div>
+        </div>
+      </section>
+
+      <Group title="Strom: Arbeitspreis und Grundgebühr" help="Grundgebühr pro Monat; sie wird tagesgenau auf jeden Zeitraum verteilt. Bei einem Tarifwechsel den alten Tarif beenden und einen neuen anlegen.">
         <TariffList model={model} kind="haushalt" />
       </Group>
 
-      <Group title="Abschläge Strom" help="Wiederholt sich monatlich am Tag der ersten Zahlung. Ändert sich der Betrag: alten beenden, neuen anlegen.">
+      <Group title="Strom: monatlicher Abschlag" help="Was du jeden Monat an den Versorger zahlst. Wiederholt sich monatlich am Tag der ersten Zahlung. Ändert sich der Betrag: alten beenden, neuen anlegen.">
         <ListEditor
           items={model.abschlaege}
           fields={[
@@ -357,7 +393,7 @@ function TariffsPage({ model, openMeter }: { model: Model; openMeter: (id: strin
         />
       </Group>
 
-      <Group title="Einspeisevergütung">
+      <Group title="Einspeisung: Vergütung pro kWh">
         <ListEditor
           items={model.feedins}
           fields={[
@@ -379,7 +415,7 @@ function TariffsPage({ model, openMeter }: { model: Model; openMeter: (id: strin
         />
       </Group>
 
-      <Group title="Abschläge Einspeisung" help="Monatlicher fester Betrag, den du für die Einspeisung bekommst. WATTZEN rechnet ihn gegen die tatsächliche Vergütung und zeigt Nachzahlung oder Rückforderung.">
+      <Group title="Einspeisung: monatlicher Abschlag" help="Monatlicher fester Betrag, den du für die Einspeisung bekommst. WATTZEN rechnet ihn gegen die tatsächliche Vergütung und zeigt Nachzahlung oder Rückforderung.">
         <ListEditor
           items={model.feedinAbschlaege}
           fields={[
@@ -396,6 +432,48 @@ function TariffsPage({ model, openMeter }: { model: Model; openMeter: (id: strin
             <>
               <b className="num">{num(a.betrag, 2)} € monatlich</b>
               <small className="num">{span(a.from, a.to)}</small>
+            </>
+          )}
+        />
+      </Group>
+
+      <Group title="Sonderzahlungen" help="Einmalige Beträge, z. B. ein Bonus des Versorgers oder eine Nachzahlung. Sie zählen am Zahltag in die Bilanz.">
+        <ListEditor<Sonderzahlung>
+          items={model.sonderzahlungen}
+          fields={[
+            { key: 'date', label: 'Datum', type: 'date' },
+            { key: 'betrag', label: 'Betrag', type: 'num', unit: '€' },
+            {
+              key: 'richtung', label: 'Richtung', type: 'select',
+              options: [
+                { value: 'bekommen', label: 'Bekommen (Gutschrift, Bonus)' },
+                { value: 'bezahlt', label: 'Bezahlt (Nachzahlung)' },
+              ],
+            },
+            {
+              key: 'bereich', label: 'Gehört zu', type: 'select',
+              options: [
+                { value: 'strom', label: 'Strombezug' },
+                { value: 'einspeisung', label: 'Einspeisung' },
+              ],
+            },
+            { key: 'notiz', label: 'Notiz', type: 'text', optional: true, help: 'z. B. „Bonus LEW“' },
+          ]}
+          addLabel="Sonderzahlung"
+          empty="Keine Sonderzahlungen."
+          defaults={() => ({ date: todayIso(), richtung: 'bekommen', bereich: 'strom' })}
+          save={(z) => db.sonderzahlungen.put(z)}
+          remove={(z) => db.sonderzahlungen.delete(z.id)}
+          summary={(z) => (
+            <>
+              <b className="num">
+                {z.richtung === 'bezahlt' ? '−' : '+'}
+                {num(z.betrag, 2)} € · {z.bereich === 'einspeisung' ? 'Einspeisung' : 'Strom'}
+              </b>
+              <small className="num">
+                {fmtDay(toDay(z.date))}
+                {z.notiz ? ` · ${z.notiz}` : ''}
+              </small>
             </>
           )}
         />

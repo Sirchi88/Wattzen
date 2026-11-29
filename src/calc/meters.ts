@@ -14,15 +14,15 @@ type B = Omit<MeterConf, 'order' | 'builtin' | 'decimals' | 'unit'> & { id: Mete
 const B: B[] = [
   { id: 'bezug', group: 'haupt', name: 'Netzbezug', hint: 'Hauptzähler', icon: 'zap', color: 'netz', active: true, required: true },
   { id: 'einsp', group: 'haupt', name: 'Einspeisung', hint: 'Hauptzähler', icon: 'export', color: 'einsp', active: true, required: true },
-  { id: 'pv', group: 'wr', name: 'PV-Ertrag gesamt', hint: 'WechselRichter', icon: 'sun', color: 'pv', active: true },
-  { id: 'wrImport', group: 'wr', name: 'Import', hint: 'Netzbezug laut WechselRichter', icon: 'zap', color: 'netz', active: true },
-  { id: 'wrEinsp', group: 'wr', name: 'Export', hint: 'Einspeisung laut WechselRichter', icon: 'export', color: 'einsp', active: true },
-  { id: 'wrHaus', group: 'wr', name: 'Hausverbrauch', hint: 'laut WechselRichter', icon: 'house', color: 'haus', active: true },
-  { id: 'spLaden', group: 'wr', name: 'Speicher geladen', hint: 'laut WechselRichter', icon: 'battery', color: 'speicher', active: true },
-  { id: 'spEntladen', group: 'wr', name: 'Speicher entladen', hint: 'laut WechselRichter', icon: 'battery', color: 'speicher', active: true },
+  { id: 'pv', group: 'wr', name: 'PV-Ertrag gesamt', hint: 'WechselRichter', icon: 'sun', color: 'pv', active: false },
+  { id: 'wrImport', group: 'wr', name: 'Import', hint: 'Netzbezug laut WechselRichter', icon: 'zap', color: 'netz', active: false },
+  { id: 'wrEinsp', group: 'wr', name: 'Export', hint: 'Einspeisung laut WechselRichter', icon: 'export', color: 'einsp', active: false },
+  { id: 'wrHaus', group: 'wr', name: 'Hausverbrauch', hint: 'laut WechselRichter', icon: 'house', color: 'haus', active: false },
+  { id: 'spLaden', group: 'wr', name: 'Speicher geladen', hint: 'laut WechselRichter', icon: 'battery', color: 'speicher', active: false },
+  { id: 'spEntladen', group: 'wr', name: 'Speicher entladen', hint: 'laut WechselRichter', icon: 'battery', color: 'speicher', active: false },
   { id: 'wp', group: 'wp', name: 'Stromzähler', hint: 'WP-Zähler', icon: 'thermo', color: 'wp', active: true },
   { id: 'wpWaerme', group: 'wp', name: 'Wärmemenge', hint: 'kWh thermisch', icon: 'flame', color: 'wp', active: false },
-  { id: 'wb', group: 'wb', name: 'Zählerstand', hint: 'Wallbox', icon: 'plug', color: 'wb', active: true },
+  { id: 'wb', group: 'wb', name: 'Zählerstand', hint: 'Wallbox', icon: 'plug', color: 'wb', active: false },
   { id: 'km', group: 'auto', name: 'Kilometerstand', hint: 'Auto', icon: 'car', color: 'wb', active: false, unit: 'km' },
 ]
 
@@ -39,7 +39,10 @@ export const LONG_NAME: Partial<Record<MeterKey, string>> = {
 export const BUILTIN_IDS = B.map((b) => b.id)
 
 export const builtinDefaults = (): MeterConf[] =>
-  B.map((b, i) => ({ ...b, builtin: true, unit: b.unit ?? 'kWh', decimals: b.unit === 'km' ? 0 : 1, order: i }))
+  B.map((b, i) => ({ ...b, builtin: true, unit: b.unit ?? 'kWh', decimals: b.unit === 'km' ? 0 : 2, order: i }))
+
+/** Zähler, die seit WATTZEN 3 standardmäßig nicht mehr erfasst werden (WechselRichter, Wallbox). */
+export const OPTIONAL_BUILTINS = ['pv', 'wrImport', 'wrEinsp', 'wrHaus', 'spLaden', 'spEntladen', 'wb']
 
 /**
  * Führt gespeicherte Zähler-Einstellungen mit den eingebauten Standards zusammen.

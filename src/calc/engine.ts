@@ -181,6 +181,10 @@ const ZERO = {
   kHaus: 0, kWP: 0, kWB: 0, kGrund: 0, kWPGrund: 0,
   /** Eigene Zähler: Grundgebühren und mengenabhängige Kosten */
   kCustGrund: 0, kCustVar: 0,
+  /** Abschläge anteilig nach Tagen: Strom (bezahlt) und Einspeisung (bekommen) */
+  abStrom: 0, abEinsp: 0,
+  /** Sonderzahlungen am Tag: + bekommen, − bezahlt */
+  sonderStrom: 0, sonderEinsp: 0,
   verg: 0, ersparnis: 0,
 }
 export type Sums = typeof ZERO
@@ -233,6 +237,12 @@ export function computeDaily(m: Model): Daily {
   const haushalt = m.tariffs.filter((t) => t.kind === 'haushalt')
   const wpTarife = m.tariffs.filter((t) => t.kind === 'wp')
   const active = (id: string) => m.meters.find((x) => x.id === id)?.active ?? true
+  const aktiv = (p: { from: string; to?: string }, day: number) => toDay(p.from) <= day && (!p.to || toDay(p.to) >= day)
+  const sonderByDay = new Map<number, Model['sonderzahlungen']>()
+  for (const z of m.sonderzahlungen ?? []) {
+    const d = toDay(z.date)
+    sonderByDay.set(d, [...(sonderByDay.get(d) ?? []), z])
+  }
 
   const custom: Record<string, CustomDaily> = {}
   for (const c of customs) {
@@ -325,6 +335,13 @@ export function computeDaily(m: Model): Daily {
       d.kWP = d.netzWP * ap
     }
     d.verg = (d.ze * (feedInAt(m.feedins, day)?.ct ?? 0)) / 100
+    for (const a of m.abschlaege) if (aktiv(a, day)) d.abStrom += perDayOfMonth(a.betrag, day)
+    for (const a of m.feedinAbschlaege) if (aktiv(a, day)) d.abEinsp += perDayOfMonth(a.betrag, day)
+    for (const z of sonderByDay.get(day) ?? []) {
+      const v = z.richtung === 'bezahlt' ? -z.betrag : z.betrag
+      if (z.bereich === 'einspeisung') d.sonderEinsp += v
+      else d.sonderStrom += v
+    }
     if (d.nPv) d.ersparnis = (d.pv - d.ze) * ap
 
     for (const c of customs) {
