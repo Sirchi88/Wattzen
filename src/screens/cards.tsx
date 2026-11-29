@@ -1,5 +1,5 @@
 import { CalendarPlus, X } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { feedInAt, tariffAt, validAt, type Daily } from '../calc/engine'
 import { contractHints, type Bilanz, type ContractHint, type CustomBilanz } from '../calc/finance'
 import { meterName } from '../calc/meters'
@@ -7,7 +7,7 @@ import { makeIcs } from '../calc/ics'
 import type { SmartForecast } from '../calc/smart'
 import { saveFile, saveSettings } from '../db'
 import { fmtDay, fromDay, toDay } from '../lib/dates'
-import { eur, kwhU, num } from '../lib/format'
+import { energy, eur, kwhU, num } from '../lib/format'
 import type { ColorKey, IconKey, Model } from '../types'
 import { Days, IconChip, Info, Num } from '../ui/bits'
 import { useSwipe } from '../ui/hooks'
@@ -108,68 +108,124 @@ export const money = (v: number, digits?: number) => `${v >= 0 ? '+' : '−'}${n
 
 const range = (lo: number, hi: number) => `${money(Math.min(lo, hi), 0)} bis ${money(Math.max(lo, hi), 0)}`
 
-/** Großer Bilanz-Block im Stil „BORN TO DRIFT“: Betrag in Gelb, darunter IM PLUS / IM MINUS. */
-export function SaldoHero({ v, eyebrow, sub, b, days }: { v: number; eyebrow: ReactNode; sub?: ReactNode; b?: Bilanz; days?: number }) {
-  const plus = v >= 0
-  return (
-    <div className="saldo-hero">
-      <span className="eyebrow">{eyebrow}</span>
-      <div className="hero-pair">
-        <div className="hero-main">
-          <h2 className="display">
-            <span className={plus ? 'hl' : ''}>
-              <Num v={v} digits={Math.abs(v) < 100 ? 2 : 0} sign />
-              {' €'}
-            </span>
-            <span className="display-2">{plus ? 'im Plus' : 'im Minus'}</span>
-          </h2>
-          {sub && <p className="hero-sub">{sub}</p>}
-        </div>
-        {b && <NettoHero b={b} days={days ?? 0} />}
-      </div>
-    </div>
-  )
+interface Slide {
+  key: string
+  /** Kurzname für die Punkte */
+  name: string
+  v: number
+  digits: number
+  unit: string
+  /** Zahl in Gelb */
+  gelb: boolean
+  /** zweite Zeile in großer Schrift, z. B. „im Plus“ */
+  wort: string
+  sub?: ReactNode
 }
 
 /**
- * Was dich der Strom im Zeitraum tatsächlich gekostet hat:
- * Bezugskosten (Arbeitspreis + Grundgebühr) minus die Einspeisevergütung, die dir zusteht.
+ * Großer Kopfbereich zum seitlichen Wischen: Bilanz (im Plus / im Minus), tatsächliche Stromkosten,
+ * Bezug, Einspeisung und Wärmepumpe – alle im selben Stil.
  */
-export function NettoHero({ b, days }: { b: Bilanz; days: number }) {
-  const netto = b.netto
-  const proMonat = days > 0 ? (netto / days) * 30.44 : undefined
-  const ctNetto = b.bezug > 0 ? (netto / b.bezug) * 100 : undefined
+export function SaldoHero({
+  v, eyebrow, sub, b, days, wp,
+}: {
+  v: number
+  eyebrow: ReactNode
+  sub?: ReactNode
+  b: Bilanz
+  days: number
+  /** Wärmepumpe kWh im Zeitraum, wenn erfasst */
+  wp?: number
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [cur, setCur] = useState(0)
+  const proMonat = days > 0 ? (b.netto / days) * 30.44 : undefined
+  const ctNetto = b.bezug > 0 ? (b.netto / b.bezug) * 100 : undefined
+  const perDay = (x: number) => (days > 0 ? `${num(x / days, 2)} kWh pro Tag` : '')
+  const E = (x: number) => energy(x)
+  const slides: Slide[] = [
+    {
+      key: 'saldo', name: 'Bilanz', v, digits: Math.abs(v) < 100 ? 2 : 0, unit: '€', gelb: v >= 0,
+      wort: v >= 0 ? 'im Plus' : 'im Minus', sub,
+    },
+    {
+      key: 'kosten', name: 'Stromkosten', v: b.netto, digits: Math.abs(b.netto) < 100 ? 2 : 0, unit: '€', gelb: true,
+      wort: 'Stromkosten',
+      sub: (
+        <span className="hero-eq">
+          <span>
+            <b>{eur(b.kosten)} €</b> Bezugskosten
+          </span>
+          <i aria-hidden>−</i>
+          <span>
+            <b>{eur(b.verguetung)} €</b> Vergütung
+          </span>
+          {proMonat !== undefined && (
+            <span className="hero-eq-more">
+              <b>{eur(proMonat)} €</b> pro Monat{ctNetto !== undefined ? <> · <b>{num(ctNetto, 2)} ct</b> pro kWh</> : null}
+            </span>
+          )}
+        </span>
+      ),
+    },
+    {
+      key: 'bezug', name: 'Bezogen', v: E(b.bezug).v, digits: E(b.bezug).digits, unit: E(b.bezug).unit, gelb: true,
+      wort: 'bezogen', sub: `${perDay(b.bezug)} · ${eur(b.kosten)} € Bezugskosten`,
+    },
+    {
+      key: 'einsp', name: 'Eingespeist', v: E(b.einsp).v, digits: E(b.einsp).digits, unit: E(b.einsp).unit, gelb: true,
+      wort: 'eingespeist', sub: `${perDay(b.einsp)} · ${eur(b.verguetung)} € Vergütung`,
+    },
+    ...(wp !== undefined
+      ? [{
+          key: 'wp', name: 'Wärmepumpe', v: E(wp).v, digits: E(wp).digits, unit: E(wp).unit, gelb: true,
+          wort: 'Wärmepumpe', sub: `${perDay(wp)} · ${b.bezug > 0 ? num((wp / b.bezug) * 100, 0) : '–'} % vom Bezug`,
+        }]
+      : []),
+  ]
+  const go = (i: number) => {
+    const el = ref.current
+    if (el) el.scrollTo({ left: i * el.clientWidth, behavior: 'smooth' })
+  }
   return (
-    <section className="netto" aria-label="Tatsächliche Stromkosten">
-      <span className="label hl">Tatsächliche Stromkosten</span>
-      <span className="netto-v">
-        <Num v={netto} digits={Math.abs(netto) < 100 ? 2 : 0} />
-        <em>€</em>
-      </span>
-      <div className="netto-eq" aria-label={`Bezugskosten ${eur(b.kosten)} Euro minus Vergütung ${eur(b.verguetung)} Euro`}>
-        <span className="eq-term">
-          <b>{eur(b.kosten)} €</b>
-          <small>Bezugskosten</small>
-        </span>
-        <span className="eq-op" aria-hidden>
-          −
-        </span>
-        <span className="eq-term">
-          <b>{eur(b.verguetung)} €</b>
-          <small>Vergütung</small>
-        </span>
+    <section className="saldo-hero" aria-roledescription="Karussell" aria-label="Kennzahlen im Zeitraum">
+      <span className="eyebrow">{eyebrow}</span>
+      <div
+        className="hero-slides"
+        ref={ref}
+        onScroll={(e) => {
+          const el = e.currentTarget
+          const i = Math.round(el.scrollLeft / Math.max(1, el.clientWidth))
+          if (i !== cur) setCur(i)
+        }}
+      >
+        {slides.map((sl, i) => (
+          <div className="hero-slide" key={sl.key} aria-roledescription="Ansicht" aria-label={`${i + 1} von ${slides.length}: ${sl.name}`}>
+            <h2 className="display">
+              <span className={sl.gelb ? 'hl' : ''}>
+                <Num v={sl.v} digits={sl.digits} sign={sl.key === 'saldo'} />
+                <span className="unit">{sl.unit}</span>
+              </span>
+              <span className="display-2">{sl.wort}</span>
+            </h2>
+            {sl.sub && <div className="hero-sub">{sl.sub}</div>}
+          </div>
+        ))}
       </div>
-      <div className="netto-facts">
-        {proMonat !== undefined && (
-          <span>
-            <b>{eur(proMonat)} €</b> pro Monat
-          </span>
-        )}
-        {ctNetto !== undefined && (
-          <span>
-            <b>{num(ctNetto, 2)} ct</b> pro kWh Bezug
-          </span>
-        )}
+      <div className="hero-dots" role="tablist" aria-label="Ansicht wählen">
+        {slides.map((sl, i) => (
+          <button
+            key={sl.key}
+            type="button"
+            role="tab"
+            aria-selected={i === cur}
+            className={i === cur ? 'on' : ''}
+            onClick={() => go(i)}
+          >
+            <i aria-hidden />
+            <span>{sl.name}</span>
+          </button>
+        ))}
       </div>
     </section>
   )

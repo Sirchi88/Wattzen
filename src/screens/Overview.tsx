@@ -141,12 +141,10 @@ export function Overview({
       
         b={b}
         days={t.days}
+        wp={t.nWp ? t.wp : undefined}
       />
 
       <div className="stats">
-        <Stat v={E(t.bezug).v} digits={E(t.bezug).digits} unit={E(t.bezug).unit} label="Bezogen" sub={perDay(t.bezug)} />
-        <Stat v={E(t.ze).v} digits={E(t.ze).digits} unit={E(t.ze).unit} label="Eingespeist" sub={perDay(t.ze)} />
-        {t.nWp > 0 && <Stat v={E(t.wp).v} digits={E(t.wp).digits} unit={E(t.wp).unit} label="Wärmepumpe" sub={perDay(t.wp, t.nWp)} />}
         {haus !== undefined && <Stat v={E(haus).v} digits={E(haus).digits} unit={E(haus).unit} label="Haus ohne WP" sub={perDay(haus)} />}
         {on('pv') && t.nPv > 0 && <Stat v={E(t.pv).v} digits={E(t.pv).digits} unit={E(t.pv).unit} label="PV-Ertrag" sub={perDay(t.pv, t.nPv)} />}
         {on('wb') && t.nWb > 0 && <Stat v={E(t.wb).v} digits={E(t.wb).digits} unit={E(t.wb).unit} label="Wallbox" sub={perDay(t.wb, t.nWb)} />}
