@@ -142,6 +142,49 @@ export interface House {
   autoAkku?: number
 }
 
+export type Daemmung = 'unsaniert' | 'teilsaniert' | 'gut' | 'neubau' | 'passiv'
+export type HeizSystem = 'oelAlt' | 'oelNeu' | 'gas' | 'pellets' | 'fernwaerme'
+
+/** Annahmen für den Vergleich mit anderen Heizungen (alles einstellbar im Meisterbereich). */
+export interface HeizSettings {
+  /** Jahresarbeitszahl der Wärmepumpe (Wärme ÷ Strom) */
+  jaz: number
+  daemmung: Daemmung
+  /** Warmwasser läuft über die Wärmepumpe */
+  warmwasser: boolean
+  /** geschätzter PV-Anteil am WP-Strom je Monat (0…1), Index 0 = Januar */
+  pvAnteil: number[]
+  /** Preise */
+  oelProLiter: number
+  gasCt: number
+  gasGrundJahr: number
+  pelletsProTonne: number
+  fernwaermeCt: number
+  fernwaermeGrundJahr: number
+  /** Wartung inkl. Schornsteinfeger, € pro Jahr */
+  wartung: Record<HeizSystem | 'wp', number>
+  /** Jahresnutzungsgrad je System */
+  eta: Record<HeizSystem, number>
+  /** Systeme im Vergleich */
+  systeme: HeizSystem[]
+}
+
+export const DEFAULT_HEIZ: HeizSettings = {
+  jaz: 3.2,
+  daemmung: 'gut',
+  warmwasser: true,
+  pvAnteil: [0.03, 0.06, 0.18, 0.35, 0.5, 0.6, 0.6, 0.55, 0.4, 0.2, 0.06, 0.03],
+  oelProLiter: 1.0,
+  gasCt: 11.5,
+  gasGrundJahr: 180,
+  pelletsProTonne: 330,
+  fernwaermeCt: 15,
+  fernwaermeGrundJahr: 320,
+  wartung: { wp: 150, oelAlt: 260, oelNeu: 240, gas: 190, pellets: 380, fernwaerme: 60 },
+  eta: { oelAlt: 0.78, oelNeu: 0.93, gas: 0.92, pellets: 0.85, fernwaerme: 0.98 },
+  systeme: ['oelAlt', 'oelNeu', 'gas', 'pellets', 'fernwaerme'],
+}
+
 export interface Settings {
   onboarded: boolean
   showTime: boolean
@@ -185,6 +228,7 @@ export interface Settings {
   contractLead: number
   /** Weggewischte Hinweise: Schlüssel → Datum */
   dismissed: Record<string, IsoDate>
+  heiz: HeizSettings
 }
 
 export const DEFAULT_FACTORS = [0, 0, 0.3, 0.6, 1, 1, 1, 1, 0.6, 0.3, 0, 0]
@@ -216,6 +260,7 @@ export const DEFAULT_SETTINGS: Settings = {
   dueDot: true,
   contractLead: 8,
   dismissed: {},
+  heiz: DEFAULT_HEIZ,
 }
 
 export interface Model {

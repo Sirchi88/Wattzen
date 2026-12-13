@@ -1,7 +1,7 @@
 import { ArrowRight, CalendarDays } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { aggregate, kpis, type Daily } from '../calc/engine'
-import { bilanz, customBilanz } from '../calc/finance'
+import { bilanz, customBilanz, sonderSumme, sonderZeitraum } from '../calc/finance'
 import { customMeters, meterName } from '../calc/meters'
 import { addMonths, dayOf, fmtDay, parts } from '../lib/dates'
 import { energy, num } from '../lib/format'
@@ -30,7 +30,7 @@ export function Overview({
   const [calOpen, setCalOpen] = useState(false)
 
   const range = useMemo(() => {
-    if (!daily.days.length) return { from: 0, to: 0 }
+    if (!daily.days.length) return { from: 0, to: 0, nominal: 0 }
     const end = daily.end
     const pts = daily.series.bezug.filter((p) => p.day <= end)
     let from = dayOf(parts(end - 1).y, 0, 1)
@@ -41,11 +41,12 @@ export function Overview({
       from = custom.from
       to = Math.min(custom.to, end)
     }
-    return { from: Math.max(from, daily.start), to: Math.max(Math.max(from, daily.start), to) }
+    return { from: Math.max(from, daily.start), to: Math.max(Math.max(from, daily.start), to), nominal: from }
   }, [daily, rng, custom])
   const t = useMemo(() => aggregate(daily, range.from, range.to), [daily, range])
   const k = kpis(t)
-  const b = bilanz(t)
+  const sz = sonderZeitraum(daily, range.nominal, range.to, today)
+  const b = bilanz(t, sonderSumme(model, sz.from, sz.to))
   const customs = customMeters(model).filter((c) => c.active)
   const cb = useMemo(
     () => customs.map((c) => customBilanz(daily, c, range.from, range.to)),

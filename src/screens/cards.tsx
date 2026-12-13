@@ -156,6 +156,14 @@ export function SaldoHero({
           <span>
             <b>{eur(b.kosten)} €</b> Bezugskosten
           </span>
+          {Math.abs(b.sonderStrom) > 0.005 && (
+            <>
+              <i aria-hidden>{b.sonderStrom >= 0 ? '−' : '+'}</i>
+              <span>
+                <b>{eur(Math.abs(b.sonderStrom))} €</b> {b.sonderStrom >= 0 ? 'Bonus' : 'Nachzahlung'}
+              </span>
+            </>
+          )}
           <i aria-hidden>−</i>
           <span>
             <b>{eur(b.verguetung)} €</b> Vergütung

@@ -1,5 +1,5 @@
 import {
-  Bell, Calculator, ChevronLeft, ChevronRight, Database, Gauge, House, Info as InfoIcon, MapPin, Palette, Receipt,
+  Bell, Calculator, ChevronLeft, ChevronRight, Database, Flame, Gauge, House, Info as InfoIcon, MapPin, Palette, Receipt,
   type LucideIcon,
 } from 'lucide-react'
 import { useMemo, useRef, useState, type ReactNode } from 'react'
@@ -13,7 +13,8 @@ import {
 } from '../db'
 import { fmtDay, MONTHS, toDay, todayIso } from '../lib/dates'
 import { eur, num, stand } from '../lib/format'
-import { DEFAULT_FACTORS, type GroupKey, type House as HouseT, type MeterConf, type Model, type RangeTab, type Settings, type Sonderzahlung, type SplitMethod, type Tariff } from '../types'
+import { DAEMMUNG, SYSTEM_NAME } from '../calc/heating'
+import { DEFAULT_FACTORS, DEFAULT_HEIZ, type Daemmung, type GroupKey, type HeizSettings, type HeizSystem, type House as HouseT, type MeterConf, type Model, type RangeTab, type Settings, type Sonderzahlung, type SplitMethod, type Tariff } from '../types'
 import { Confirm, Field, IconChip, NumInput, Seg, Toggle, useToast } from '../ui/bits'
 import { geocode, type Place, type WeatherState } from '../weather'
 import { contractIcs } from './cards'
@@ -21,12 +22,13 @@ import { ListEditor, type FieldDef } from './admin/ListEditor'
 import { emptyCosts, MeterEditor } from './admin/MeterEditor'
 import { Sortable } from './admin/Sortable'
 
-type Page = 'home' | 'haus' | 'zaehler' | 'tarife' | 'berechnung' | 'erinnerungen' | 'darstellung' | 'daten' | 'ueber'
+type Page = 'home' | 'haus' | 'zaehler' | 'tarife' | 'heizung' | 'berechnung' | 'erinnerungen' | 'darstellung' | 'daten' | 'ueber'
 
 const PAGES: { id: Exclude<Page, 'home'>; title: string; desc: string; Icon: LucideIcon; color: string }[] = [
   { id: 'haus', title: 'Haus und Anlage', desc: 'Standort, PV, Speicher, Wärmepumpe, Haushalt', Icon: House, color: 'haus' },
   { id: 'zaehler', title: 'Zähler', desc: 'Erfassung, eigene Zähler, Reihenfolge, Zählerwechsel', Icon: Gauge, color: 'netz' },
   { id: 'tarife', title: 'Tarife und Abschläge', desc: 'Strom, Einspeisung, eigene Zähler, Vertragsende', Icon: Receipt, color: 'einsp' },
+  { id: 'heizung', title: 'Heizungsvergleich', desc: 'Dämmung, Jahresarbeitszahl, PV-Anteil, Preise für Öl, Gas, Pellets', Icon: Flame, color: 'wp' },
   { id: 'berechnung', title: 'Berechnung', desc: 'Aufteilung, Monatsfaktoren, Heizgrenze, Spar-Empfehlungen', Icon: Calculator, color: 'wp' },
   { id: 'erinnerungen', title: 'Erinnerungen', desc: 'Ablesen am 1., Kalender, Fällig-Punkt', Icon: Bell, color: 'pv' },
   { id: 'darstellung', title: 'Darstellung', desc: 'Hell/Dunkel, Startbildschirm, Zahlen, Startseite', Icon: Palette, color: 'wb' },
@@ -931,6 +933,129 @@ function DataPage({ model }: { model: Model }) {
 
 /* ───────────── Über ───────────── */
 
+
+/* ───────────── Heizungsvergleich ───────────── */
+
+function HeatPage({ model }: { model: Model }) {
+  const h = model.settings.heiz
+  const house = model.settings.house
+  const setH = (p: Partial<HeizSettings>) => void saveSettings({ heiz: { ...h, ...p } })
+  const n = (label: string, v: number, on: (x: number) => void, unit: string, help?: string) => (
+    <Field label={label} help={help}>
+      <NumInput value={v} onChange={(x) => x !== undefined && on(x)} unit={unit} enterKeyHint="done" />
+    </Field>
+  )
+  return (
+    <div className="sub">
+      <p className="help">
+        Die Auswertung vergleicht, was Heizen und Warmwasser mit deiner Wärmepumpe gekostet hat, mit Öl, Gas, Pellets und Fernwärme.
+        Die Startwerte sind übliche Richtwerte – je genauer deine Angaben, desto besser der Anhaltspunkt.
+      </p>
+
+      <Group title="Haus" help="Für die Gegenprobe: Passt der Wärmebedarf aus dem WP-Strom zu deinem Haus?">
+        <div className="edit-grid">
+          <Field label="Beheizte Wohnfläche">
+            <NumInput value={house.flaeche} onChange={(v) => void saveHouse({ flaeche: v })} unit="m²" enterKeyHint="done" />
+          </Field>
+          <Field label="Personen im Haushalt" help="Für den Warmwasserbedarf (rund 700 kWh Wärme pro Person und Jahr).">
+            <NumInput value={house.personen} onChange={(v) => void saveHouse({ personen: v })} unit="Pers." enterKeyHint="done" />
+          </Field>
+          <Field label="Dämmstandard" help={`Spezifischer Heizwärmebedarf: rund ${DAEMMUNG[h.daemmung].kwhM2} kWh pro m² und Jahr.`}>
+            <select value={h.daemmung} onChange={(e) => setH({ daemmung: e.target.value as Daemmung })}>
+              {(Object.keys(DAEMMUNG) as Daemmung[]).map((d) => (
+                <option key={d} value={d}>
+                  {DAEMMUNG[d].name}
+                </option>
+              ))}
+            </select>
+          </Field>
+        </div>
+        <Toggle label="Warmwasser über die Wärmepumpe" checked={h.warmwasser} onChange={(v) => setH({ warmwasser: v })} />
+      </Group>
+
+      <Group title="Wärmepumpe" help="Jahresarbeitszahl = erzeugte Wärme ÷ verbrauchter Strom. Typisch: Luft-Wasser 2,8–3,5, Sole-Wasser 3,8–4,5. Mit Wärmemengenzähler (Meister → Zähler) wird sie gemessen.">
+        <div className="edit-grid">
+          {n('Jahresarbeitszahl', h.jaz, (x) => setH({ jaz: Math.max(1, x) }), 'JAZ')}
+          {n('Wartung', h.wartung.wp, (x) => setH({ wartung: { ...h.wartung, wp: x } }), '€/Jahr')}
+        </div>
+        <div className="field-label">PV-Anteil am WP-Strom je Monat</div>
+        <p className="help">Geschätzt, solange der WechselRichter-Export nicht erfasst wird. PV-Strom kostet die Einspeisevergütung, die dir dafür entgeht.</p>
+        <div className="factors">
+          {MONTHS.map((m, i) => (
+            <Field key={m} label={m}>
+              <NumInput
+                ariaLabel={`PV-Anteil ${m} in Prozent`}
+                value={Math.round(h.pvAnteil[i] * 100)}
+                enterKeyHint="done"
+                onChange={(v) => {
+                  if (v === undefined) return
+                  const a = [...h.pvAnteil]
+                  a[i] = Math.min(100, Math.max(0, v)) / 100
+                  setH({ pvAnteil: a })
+                }}
+                unit="%"
+              />
+            </Field>
+          ))}
+        </div>
+        <button type="button" className="link" onClick={() => setH({ pvAnteil: DEFAULT_HEIZ.pvAnteil })}>
+          Standardwerte wiederherstellen
+        </button>
+      </Group>
+
+      <Group title="Im Vergleich" help="Welche Heizungen in der Auswertung erscheinen.">
+        {(Object.keys(SYSTEM_NAME) as HeizSystem[]).map((k) => (
+          <Toggle
+            key={k}
+            label={SYSTEM_NAME[k]}
+            checked={h.systeme.includes(k)}
+            onChange={(on) => setH({ systeme: on ? [...h.systeme, k] : h.systeme.filter((x) => x !== k) })}
+          />
+        ))}
+      </Group>
+
+      <Group title="Preise" help="Aktuelle Preise deiner Region eintragen – die Startwerte sind grobe Richtwerte inklusive CO₂-Abgabe.">
+        <div className="edit-grid">
+          {n('Heizöl', h.oelProLiter, (x) => setH({ oelProLiter: x }), '€/Liter', '1 Liter ≈ 10 kWh')}
+          {n('Gas Arbeitspreis', h.gasCt, (x) => setH({ gasCt: x }), 'ct/kWh')}
+          {n('Gas Grundpreis', h.gasGrundJahr, (x) => setH({ gasGrundJahr: x }), '€/Jahr')}
+          {n('Pellets', h.pelletsProTonne, (x) => setH({ pelletsProTonne: x }), '€/Tonne', '1 kg ≈ 4,9 kWh')}
+          {n('Fernwärme Arbeitspreis', h.fernwaermeCt, (x) => setH({ fernwaermeCt: x }), 'ct/kWh')}
+          {n('Fernwärme Grundpreis', h.fernwaermeGrundJahr, (x) => setH({ fernwaermeGrundJahr: x }), '€/Jahr')}
+        </div>
+      </Group>
+
+      <Group title="Wartung und Schornsteinfeger" help="Pro Jahr; in der Auswertung anteilig für den Zeitraum.">
+        <div className="edit-grid">
+          {(Object.keys(SYSTEM_NAME) as HeizSystem[]).map((k) => (
+            <Field key={k} label={SYSTEM_NAME[k]}>
+              <NumInput value={h.wartung[k]} onChange={(x) => x !== undefined && setH({ wartung: { ...h.wartung, [k]: x } })} unit="€/Jahr" enterKeyHint="done" />
+            </Field>
+          ))}
+        </div>
+      </Group>
+
+      <Group title="Nutzungsgrade" help="Wie viel der Brennstoffenergie im Jahresmittel als Wärme ankommt. Eine 20 Jahre alte Ölheizung verliert deutlich mehr als ein neues Brennwertgerät.">
+        <div className="edit-grid">
+          {(Object.keys(SYSTEM_NAME) as HeizSystem[]).map((k) => (
+            <Field key={k} label={SYSTEM_NAME[k]}>
+              <NumInput
+                value={Math.round(h.eta[k] * 100)}
+                onChange={(x) => x !== undefined && setH({ eta: { ...h.eta, [k]: Math.min(110, Math.max(30, x)) / 100 } })}
+                unit="%"
+                enterKeyHint="done"
+              />
+            </Field>
+          ))}
+        </div>
+        <button type="button" className="link" onClick={() => setH({ eta: DEFAULT_HEIZ.eta, wartung: DEFAULT_HEIZ.wartung })}>
+          Nutzungsgrade und Wartung zurücksetzen
+        </button>
+      </Group>
+    </div>
+  )
+}
+
 function AboutPage({ model }: { model: Model }) {
   return (
     <div className="sub about">
@@ -961,8 +1086,15 @@ function AboutPage({ model }: { model: Model }) {
 
 /* ───────────── Rahmen ───────────── */
 
-export function Admin({ model, daily, weather }: { model: Model; daily: Daily; weather?: WeatherState }) {
-  const [page, setPage] = useState<Page>('home')
+export function Admin({
+  model, daily, weather, initialPage,
+}: {
+  model: Model
+  daily: Daily
+  weather?: WeatherState
+  initialPage?: string
+}) {
+  const [page, setPage] = useState<Page>((PAGES.some((p) => p.id === initialPage) ? initialPage : 'home') as Page)
   const [meterId, setMeterId] = useState<string>()
   const go = (p: Page) => {
     setPage(p)
@@ -978,7 +1110,7 @@ export function Admin({ model, daily, weather }: { model: Model; daily: Daily; w
 
   if (page === 'home') {
     const groups: Exclude<Page, 'home'>[][] = [
-      ['haus', 'zaehler', 'tarife'],
+      ['haus', 'zaehler', 'tarife', 'heizung'],
       ['berechnung', 'erinnerungen', 'darstellung'],
       ['daten', 'ueber'],
     ]
@@ -1031,6 +1163,7 @@ export function Admin({ model, daily, weather }: { model: Model; daily: Daily; w
           {page === 'darstellung' && <LookPage model={model} />}
           {page === 'daten' && <DataPage model={model} />}
           {page === 'ueber' && <AboutPage model={model} />}
+          {page === 'heizung' && <HeatPage model={model} />}
         </>
       )}
     </section>

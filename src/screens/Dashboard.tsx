@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { aggregate, aggregateCustom, intervalExtremes, kpis, plausibilitaet, type Daily, type Totals } from '../calc/engine'
-import { bilanz, costTable } from '../calc/finance'
+import { bilanz, costTable, sonderSumme, sonderZeitraum } from '../calc/finance'
 import { customMeters, meterName } from '../calc/meters'
 import { wpEffizienz } from '../calc/smart'
 import { addMonths, dayOf, fmtDay, fmtDayShort, MONTHS, MONTHS_LONG, parts } from '../lib/dates'
@@ -12,6 +12,7 @@ import type { WeatherState } from '../weather'
 import { useAnalysis } from './analysis'
 import { tarifInfo, BilanzDetails, ContractHints, ForecastBasis, ForecastSaldo, SaldoHero, Tile } from './cards'
 import { Compare, Flow, ForecastBars, Trend } from './charts'
+import { HeatCompare } from './HeatCompare'
 
 const TABS: { value: RangeTab; label: string }[] = [
   { value: 'last', label: 'Seit letzter Ablesung' },
@@ -51,7 +52,16 @@ function Rows({ rows }: { rows: ([string, React.ReactNode] | false | undefined)[
   )
 }
 
-export function Dashboard({ model, daily, weather, goEntry }: { model: Model; daily: Daily; weather?: WeatherState; goEntry: () => void }) {
+export function Dashboard({
+  model, daily, weather, goEntry, openSettings,
+}: {
+  model: Model
+  daily: Daily
+  weather?: WeatherState
+  goEntry: () => void
+  /** springt in den Meisterbereich, z. B. zu den Annahmen des Heizungsvergleichs */
+  openSettings: (page: string) => void
+}) {
   const s = model.settings
   const [tab, setTab] = useState<RangeTab>(s.defaultRange)
   const [custom, setCustom] = useState<{ from?: number; to?: number }>({})
@@ -81,12 +91,15 @@ export function Dashboard({ model, daily, weather, goEntry }: { model: Model; da
     const wanted = from
     from = Math.max(from, daily.start)
     to = Math.min(Math.max(to, from), end)
-    return { from, to, clipped: wanted < daily.start }
+    return { from, to, clipped: wanted < daily.start, nominal: tab === 'custom' ? from : wanted }
   }, [tab, custom, daily])
 
   const t = useMemo(() => aggregate(daily, range.from, range.to), [daily, range])
   const k = useMemo(() => kpis(t), [t])
-  const bil = useMemo(() => bilanz(t), [t])
+  const bil = useMemo(() => {
+    const sz = sonderZeitraum(daily, range.nominal, range.to, an.today)
+    return bilanz(t, sonderSumme(model, sz.from, sz.to))
+  }, [t, daily, range, model, an.today])
   const prev: Totals | undefined = useMemo(() => {
     if (!s.yoy || tab === 'zwei') return undefined
     const pf = addMonths(range.from, -12)
@@ -560,6 +573,16 @@ export function Dashboard({ model, daily, weather, goEntry }: { model: Model; da
               <p className="fineprint">Nutzen = Ersparnis durch Eigenverbrauch + Einspeisevergütung. Die Zeit vor der ersten Ablesung ist aus dem PV-Gesamtzähler geschätzt.</p>
             </Fold>
           )}
+
+          <HeatCompare
+            model={model}
+            daily={daily}
+            from={range.from}
+            to={range.to}
+            wx={an.wx}
+            clim={an.clim}
+            openSettings={() => openSettings('heizung')}
+          />
         </div>
       )}
     </section>

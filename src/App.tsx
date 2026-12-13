@@ -29,6 +29,7 @@ let splashShown = false
 export function App() {
   const model = useModel()
   const [view, setView] = useState<View>()
+  const [adminPage, setAdminPage] = useState<string>()
   const [editId, setEditId] = useState<string>()
   const [splash, setSplash] = useState(!splashShown)
   const [ovRange, setOvRange] = useState<OvRange>('jahr')
@@ -66,6 +67,7 @@ export function App() {
   const cur: View = view ?? start
   const go = (v: View) => {
     haptic()
+    if (v !== 'admin') setAdminPage(undefined)
     if (v !== 'overview') setOvRange('jahr')
     setEditId(undefined)
     setView(v)
@@ -87,7 +89,16 @@ export function App() {
 
         <main key={cur + (editId ?? '')} className="main">
           {cur === 'overview' && <Overview key={ovRange} model={model} daily={daily} weather={weather} go={go} initialRange={ovRange} />}
-          {cur === 'dash' && <Dashboard model={model} daily={daily} weather={weather} goEntry={() => go('entry')} />}
+          {cur === 'dash' && <Dashboard
+              model={model}
+              daily={daily}
+              weather={weather}
+              goEntry={() => go('entry')}
+              openSettings={(page) => {
+                setAdminPage(page)
+                go('admin')
+              }}
+            />}
           {cur === 'entry' && (
             <Entry
               model={model}
@@ -111,7 +122,7 @@ export function App() {
               }}
             />
           )}
-          {cur === 'admin' && <Admin model={model} daily={daily} weather={weather} />}
+          {cur === 'admin' && <Admin key={adminPage ?? 'home'} model={model} daily={daily} weather={weather} initialPage={adminPage} />}
         </main>
 
         <nav className="tabbar" aria-label="Hauptnavigation">

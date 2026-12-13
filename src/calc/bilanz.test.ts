@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { MeterConf } from '../types'
 import { toDay } from '../lib/dates'
 import { aggregate, computeDaily } from './engine'
-import { bilanz, customBilanz } from './finance'
+import { bilanz, customBilanz, sonderSumme, sonderZeitraum } from './finance'
 import { mergeMeters, orderedGroups } from './meters'
 import { GERMANY, smartForecast } from './smart'
 import { model, rd, tarif } from './testutil'
@@ -44,7 +44,7 @@ describe('Bilanz: bezogen, bezahlt, eingespeist, bekommen', () => {
   it('Saldo: im Plus oder im Minus', () => {
     expect(b.saldo).toBeCloseTo(b.diffStrom + b.diffEinsp)
     expect(b.saldo).toBeGreaterThan(0)
-    expect(b.netto).toBeCloseTo(b.kosten - b.verguetung)
+    expect(b.netto).toBeCloseTo(b.kosten - b.sonderStrom - b.verguetung)
   })
 
   it('verteilt Abschläge auf Teilzeiträume nach Tagen', () => {
@@ -125,5 +125,42 @@ describe('Eigene Zähler: Bilanz auf der Startseite', () => {
     expect(b.bezahlt).toBeCloseTo(40)
     expect(b.diff).toBeCloseTo(40 - 67.1)
     expect(b.hatAbschlag).toBe(true)
+  })
+})
+
+describe('Bonus und Sonderzahlungen unabhängig von den Ablesungen', () => {
+  const m = model({
+    readings: [rd('2026-01-10', { bezug: 0, einsp: 0 }), rd('2026-11-28', { bezug: 3000, einsp: 5000 })],
+    tariffs: [tarif('2026-01-01', 30, 15)],
+    feedins: [{ id: 'f', from: '2026-01-01', ct: 8 }],
+    sonderzahlungen: [
+      { id: 'b1', date: '2026-01-05', betrag: 30, richtung: 'bekommen', bereich: 'strom', notiz: 'vor der ersten Ablesung' },
+      { id: 'b2', date: '2026-12-05', betrag: 51, richtung: 'bekommen', bereich: 'strom', notiz: 'nach der letzten Ablesung' },
+      { id: 'b3', date: '2025-12-20', betrag: 99, richtung: 'bekommen', bereich: 'strom', notiz: 'Vorjahr' },
+    ],
+  })
+  const daily = computeDaily(m)
+  const t = aggregate(daily, daily.start, daily.end)
+  const today = toDay('2026-12-13')
+
+  it('ohne Zeitraum-Logik fehlen beide Zahlungen', () => {
+    expect(bilanz(t).sonderStrom).toBe(0)
+  })
+
+  it('seit 1.1.: zählt die Zahlung vor der ersten und nach der letzten Ablesung, nicht die vom Vorjahr', () => {
+    const sz = sonderZeitraum(daily, toDay('2026-01-01'), daily.end, today)
+    const s = sonderSumme(m, sz.from, sz.to)
+    expect(s.strom).toBe(81)
+    const b = bilanz(t, s)
+    expect(b.sonderStrom).toBe(81)
+    // Stromkosten = Bezugskosten − Bonus − Vergütung
+    expect(b.netto).toBeCloseTo(b.kosten - 81 - b.verguetung)
+    expect(b.diffStrom).toBeCloseTo(b.bezahlt + 81 - b.kosten)
+  })
+
+  it('ein abgeschlossener individueller Zeitraum zählt nur Zahlungen darin', () => {
+    const to = toDay('2026-06-01')
+    const sz = sonderZeitraum(daily, toDay('2026-01-01'), to, today)
+    expect(sonderSumme(m, sz.from, sz.to).strom).toBe(30)
   })
 })

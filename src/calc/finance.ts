@@ -182,7 +182,7 @@ export interface Bilanz {
   diffEinsp: number
   /** Gesamt: > 0 im Plus, < 0 im Minus */
   saldo: number
-  /** Ohne Abschläge: was der Strom netto gekostet hat (Kosten − Vergütung) */
+  /** Was der Strom tatsächlich gekostet hat: Kosten − Bonus/Sonderzahlungen Strom − Vergütung */
   netto: number
 }
 
@@ -190,7 +190,8 @@ export interface Bilanz {
  * Wie viel habe ich bezogen und dafür schon bezahlt, wie viel eingespeist und dafür schon bekommen –
  * und bin ich damit im Plus oder im Minus? Abschläge zählen anteilig nach Tagen, Sonderzahlungen am Zahltag.
  */
-export function bilanz(t: Totals): Bilanz {
+export function bilanz(t: Totals, sonder?: { strom: number; einsp: number }): Bilanz {
+  if (sonder) t = { ...t, sonderStrom: sonder.strom, sonderEinsp: sonder.einsp }
   const arbeit = t.kHaus + t.kWP + t.kWB
   const grund = t.kGrund + t.kWPGrund
   const kosten = arbeit + grund
@@ -201,7 +202,7 @@ export function bilanz(t: Totals): Bilanz {
     bezug: t.bezug, kosten, arbeit, grund, bezahlt: t.abStrom, sonderStrom: t.sonderStrom, diffStrom,
     einsp: t.ze, verguetung: t.verg, bekommen, sonderEinsp: t.sonderEinsp, diffEinsp,
     saldo: diffStrom + diffEinsp,
-    netto: kosten - t.verg,
+    netto: kosten - t.sonderStrom - t.verg,
   }
 }
 
@@ -261,4 +262,29 @@ export function customBilanz(daily: Daily, meter: MeterConf, from: number, to: n
     meter, qty, n, grund, parts: list, kosten, bezahlt, diff: bezahlt - kosten,
     hatAbschlag: (costs?.abschlaege.length ?? 0) > 0,
   }
+}
+
+/**
+ * Sonderzahlungen (Bonus, Gutschrift, Nachzahlung) mit Datum in [from, to): + bekommen, − bezahlt.
+ * Unabhängig von den Ablesungen – ein Bonus nach der letzten Ablesung zählt trotzdem.
+ */
+export function sonderSumme(model: Pick<Model, 'sonderzahlungen'>, from: number, to: number) {
+  let strom = 0
+  let einsp = 0
+  for (const z of model.sonderzahlungen ?? []) {
+    const d = toDay(z.date)
+    if (d < from || d >= to) continue
+    const v = z.richtung === 'bezahlt' ? -z.betrag : z.betrag
+    if (z.bereich === 'einspeisung') einsp += v
+    else strom += v
+  }
+  return { strom, einsp }
+}
+
+/**
+ * Zeitraum für Sonderzahlungen: ab dem gewählten Beginn (auch vor der ersten Ablesung);
+ * endet der Zeitraum bei der letzten Ablesung, zählen Zahlungen bis heute mit.
+ */
+export function sonderZeitraum(daily: Daily, from: number, to: number, today: number) {
+  return { from, to: to >= daily.end ? Math.max(to, today + 1) : to }
 }

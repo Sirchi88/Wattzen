@@ -5,7 +5,7 @@ import { builtinDefaults, customMeters, mergeMeters, OPTIONAL_BUILTINS } from '.
 import { todayIso } from './lib/dates'
 import { parseNum } from './lib/format'
 import {
-  DEFAULT_SETTINGS,
+  DEFAULT_HEIZ, DEFAULT_SETTINGS,
   type Abschlag, type FeedIn, type House, type MeterChange, type MeterConf, type Model, type Reading, type Settings,
   type Sonderzahlung, type Tariff,
 } from './types'
@@ -128,6 +128,13 @@ export const withDefaults = (s?: Partial<Settings>): Settings => ({
   advice: { ...DEFAULT_SETTINGS.advice, ...s?.advice },
   house: { ...DEFAULT_SETTINGS.house, ...s?.house },
   dismissed: { ...s?.dismissed },
+  heiz: {
+    ...DEFAULT_HEIZ,
+    ...s?.heiz,
+    wartung: { ...DEFAULT_HEIZ.wartung, ...s?.heiz?.wartung },
+    eta: { ...DEFAULT_HEIZ.eta, ...s?.heiz?.eta },
+    pvAnteil: s?.heiz?.pvAnteil?.length === 12 ? s.heiz.pvAnteil : DEFAULT_HEIZ.pvAnteil,
+  },
   factors: s?.factors?.length === 12 ? s.factors : DEFAULT_SETTINGS.factors,
   groupOrder: s?.groupOrder?.length ? s.groupOrder : DEFAULT_SETTINGS.groupOrder,
 })
