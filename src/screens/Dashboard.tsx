@@ -1,10 +1,9 @@
-import { ArrowRight } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { aggregate, aggregateCustom, intervalExtremes, kpis, plausibilitaet, type Daily, type Totals } from '../calc/engine'
 import { bilanz, costTable, gesamtrechnung, sonderSumme, sonderZeitraum } from '../calc/finance'
 import { customMeters, meterName } from '../calc/meters'
 import { wpEffizienz } from '../calc/smart'
-import { addMonths, dayOf, fmtDay, fmtDayShort, MONTHS, MONTHS_LONG, parts } from '../lib/dates'
+import { addMonths, dayOf, fmtDay, fmtDayShort, MONTHS, parts } from '../lib/dates'
 import { energy, eur, kwhU, num, pct } from '../lib/format'
 import type { Model, RangeTab } from '../types'
 import { Badge, Days, Fold, IconChip, Info, Num, Ring } from '../ui/bits'
@@ -13,6 +12,7 @@ import type { WeatherState } from '../weather'
 import { useAnalysis } from './analysis'
 import { tarifInfo, BilanzDetails, ContractHints, ForecastBasis, ForecastSaldo, SaldoHero, Tile } from './cards'
 import { Compare, Flow, ForecastBars, Trend } from './charts'
+import { AmortCard } from './AmortCard'
 import { GesamtCard } from './GesamtCard'
 import { HeatCompare } from './HeatCompare'
 
@@ -205,7 +205,7 @@ export function Dashboard({
 
           <SaldoHero
             v={bil.saldo}
-            eyebrow={<>Wischen für Stromkosten, Bezug und Einspeisung</>}
+            eyebrow={<>Wischen für Bilanz, Bezug und Einspeisung</>}
             sub="Bezahlte und bekommene Abschläge gegen deine tatsächlichen Kosten und deine Vergütung."
             b={bil}
             days={t.days}
@@ -556,44 +556,7 @@ export function Dashboard({
             </Fold>
           )}
 
-          {an.amort && (
-            <Fold title="Amortisation PV + Speicher" aside={`${pct(Math.min(1, an.amort.pct))} %`}>
-              <div className="amort">
-                <Ring value={Math.min(1, an.amort.pct)} label="amortisiert" color="acc" size={96} />
-                <Rows
-                  rows={[
-                    ['Investition', `${eur(an.amort.invest)} €`],
-                    ['Nutzen bisher', `${eur(an.amort.nutzen)} €`],
-                    an.amort.vorjahre > 0 && ['davon Vorjahre (eingetragen)', `${eur(an.amort.vorjahre)} €`],
-                    ['davon gemessen', `${eur(an.amort.gemessen)} €`],
-                    an.amort.geschaetzt > 0 && [
-                      'davon vor der ersten Ablesung',
-                      <>
-                        {eur(an.amort.geschaetzt)} € <Badge kind="geschätzt" />
-                      </>,
-                    ],
-                    ['Nutzen pro Jahr', `${eur(an.amort.proJahr)} €`],
-                    an.amort.tag !== undefined && [
-                      an.amort.pct >= 1 ? 'Amortisiert' : 'Voraussichtlich amortisiert',
-                      an.amort.pct >= 1 ? 'erreicht' : `${MONTHS_LONG[parts(an.amort.tag).m]} ${parts(an.amort.tag).y}`,
-                    ],
-                  ]}
-                />
-              </div>
-              <p className="fineprint">
-                Nutzen = selbst genutzter PV-Strom × Arbeitspreis + Einspeisevergütung.{' '}
-                {an.amort.vorjahre > 0
-                  ? 'Jahre vor deinen Ablesungen kommen aus den eingetragenen Vorjahren.'
-                  : an.amort.geschaetzt > 0
-                    ? 'Die Zeit vor der ersten Ablesung ist aus dem PV-Gesamtstand geschätzt – genauer wird es mit eingetragenen Vorjahren.'
-                    : ''}
-                {an.amort.ignoriert.length > 0 && ` Vorjahr ${an.amort.ignoriert.join(', ')} überschneidet sich mit gemessenen Daten und zählt nicht doppelt.`}
-              </p>
-              <button type="button" className="btn" onClick={() => openSettings('gesamt')}>
-                Vorjahre eintragen <ArrowRight size={14} aria-hidden />
-              </button>
-            </Fold>
-          )}
+          <AmortCard a={an.amort} onEdit={() => openSettings('gesamt')} onSetup={() => openSettings('haus')} />
 
           <HeatCompare
             model={model}

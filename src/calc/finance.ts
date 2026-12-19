@@ -375,6 +375,8 @@ export interface CheckRow {
   name: string
   /** Stand am 1.1. */
   start?: { v: number; quelle: 'ablesung' | 'jahreswert' | 'berechnet' }
+  /** Wert wird als „seit 1.1.“ eingetragen – ein Stand am 1.1. ist nicht nötig */
+  jahreswert: boolean
   /** letzter bekannter Stand bis zum Stichtag */
   zuletzt?: { v: number; day: number }
   /** am Stichtag vorhanden */
@@ -403,9 +405,11 @@ export function gesamtCheck(model: Pick<Model, 'readings' | 'gesamt'>, daily: Da
       const after = pts.find((p) => p.day > jan1)
       if (before && after) start = { v: before.v + ((after.v - before.v) * (jan1 - before.day)) / (after.day - before.day), quelle: 'berechnet' }
     }
+    const jahreswert = key === 'pv' || key === 'wrHaus' || key === 'wb'
+    if (jahreswert) start = { v: 0, quelle: 'jahreswert' }
     const last = [...pts].reverse().find((p) => p.day <= stichtag && p.day >= jan1)
     return {
-      key, name: CHECK_NAME[key], start,
+      key, name: CHECK_NAME[key], start, jahreswert,
       zuletzt: last && last.day > jan1 ? { v: last.v, day: last.day } : undefined,
       amStichtag: !!last && last.day === stichtag,
     }

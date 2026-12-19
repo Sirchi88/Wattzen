@@ -88,7 +88,18 @@ export function App() {
         </header>
 
         <main key={cur + (editId ?? '')} className="main">
-          {cur === 'overview' && <Overview key={ovRange} model={model} daily={daily} weather={weather} go={go} initialRange={ovRange} />}
+          {cur === 'overview' && <Overview
+              key={ovRange}
+              model={model}
+              daily={daily}
+              weather={weather}
+              go={go}
+              initialRange={ovRange}
+              openSettings={(page) => {
+                setAdminPage(page)
+                go('admin')
+              }}
+            />}
           {cur === 'dash' && <Dashboard
               model={model}
               daily={daily}

@@ -11,9 +11,7 @@ const readings = [
   rd('2026-12-01', { bezug: 13000, einsp: 26000, wp: 7500 }),
 ]
 // Am 1.12.: PV gesamt 40.000 (seit 1.1.: 9.500), Haus gesamt 20.000 (seit 1.1.: 2.600), Wallbox 6.000 (seit 1.1.: 1.200)
-const eintrag: GesamtEintrag = {
-  id: 'g', date: '2026-12-01', pv: 40000, pvJahr: 9500, haus: 20000, hausJahr: 2600, wb: 6000, wbJahr: 1200,
-}
+const eintrag: GesamtEintrag = { id: 'g', date: '2026-12-01', pvJahr: 9500, hausJahr: 2600, wbJahr: 1200 }
 const m = model({
   readings,
   gesamt: [eintrag],
@@ -26,22 +24,41 @@ const t = aggregate(daily, toDay('2026-01-01'), toDay('2026-12-01'))
 const b = bilanz(t)
 const g = gesamtrechnung(t, b)!
 
-describe('Gesamtrechnung: Jahreswert ergibt den Stand am 1. Januar', () => {
-  it('legt einen Stützpunkt am 1.1. an (Gesamt − seit 1.1.)', () => {
-    const p = gesamtPunkte([eintrag])
-    expect(p).toHaveLength(2)
-    expect(p[1].date).toBe('2026-01-01')
-    expect(p[1].values).toEqual({ pv: 30500, wrHaus: 17400, wb: 4800 })
+describe('Gesamtrechnung: Jahreswerte für PV, Haus und Wallbox', () => {
+  it('jedes Jahr beginnt am 1.1. bei 0', () => {
+    const p = gesamtPunkte([eintrag]).filter((r) => r.values.pv !== undefined)
+    expect(p.map((r) => [r.date, r.values.pv])).toEqual([
+      ['2026-01-01', 0],
+      ['2026-12-01', 9500],
+    ])
   })
 
-  it('Wärmepumpe mit Zählerstand und seit 1.1.', () => {
-    const p = gesamtPunkte([{ id: 'w', date: '2026-12-01', wp: 7500, wpJahr: 2500 }])
-    expect(p[0].values).toEqual({ wp: 7500 })
-    expect(p[1]).toMatchObject({ date: '2026-01-01', values: { wp: 5000 } })
+  it('Jahreswechsel: Sockel = Jahreswert zum 31.12., fortgeschrieben ab dem letzten Eintrag', () => {
+    const p = gesamtPunkte([
+      { id: 'a', date: '2026-12-01', pvJahr: 9500 },
+      { id: 'b', date: '2027-03-01', pvJahr: 1000 },
+    ]).filter((r) => r.values.pv !== undefined)
+    const jan27 = p.find((r) => r.date === '2027-01-01')!.values.pv!
+    // 9.500 in 334 Tagen → bis 1.1.2027 (31 Tage mehr) fortgeschrieben
+    expect(jan27).toBeCloseTo(9500 + (9500 / 334) * 31, 6)
+    expect(p.find((r) => r.date === '2027-03-01')!.values.pv).toBeCloseTo(jan27 + 1000, 6)
   })
 
-  it('ohne Jahreswert nur der Stand am Eintragsdatum', () => {
-    expect(gesamtPunkte([{ id: 'x', date: '2026-05-01', pv: 100 }])).toHaveLength(1)
+  it('Eintrag am 31.12. ergibt den Jahreswert fast exakt', () => {
+    const p = gesamtPunkte([
+      { id: 'a', date: '2026-12-31', pvJahr: 9800 },
+      { id: 'b', date: '2027-02-01', pvJahr: 500 },
+    ]).filter((r) => r.values.pv !== undefined)
+    expect(p.find((r) => r.date === '2027-01-01')!.values.pv!).toBeCloseTo(9800 + 9800 / 364, 6)
+  })
+
+  it('Wärmepumpe als Zählerstand', () => {
+    const p = gesamtPunkte([{ id: 'w', date: '2026-12-01', wp: 7500 }])
+    expect(p).toEqual([{ id: 'g-wp-w', date: '2026-12-01', values: { wp: 7500 } }])
+  })
+
+  it('ältere Einträge mit Gesamtstand werden weiter gelesen', () => {
+    expect(gesamtPunkte([{ id: 'x', date: '2026-05-01', pv: 100 }])).toEqual([{ id: 'g-pv-x', date: '2026-05-01', values: { pv: 100 } }])
   })
 })
 
@@ -114,8 +131,9 @@ describe('Amortisation mit Vorjahren', () => {
     expect(a.tag).toBeGreaterThan(daily.end)
   })
 
-  it('ohne Vorjahre: Schätzung aus dem PV-Gesamtstand zu Beginn', () => {
-    const a = amortisation(daily, m)!
+  it('ohne Vorjahre: Schätzung aus einem älteren PV-Gesamtstand zu Beginn', () => {
+    const m3 = model({ ...m, gesamt: [{ id: 'a', date: '2026-01-01', pv: 30500 }, { id: 'b', date: '2026-12-01', pv: 40000 }], s: m.settings })
+    const a = amortisation(computeDaily(m3), m3)!
     expect(a.vorjahre).toBe(0)
     // 30.500 kWh vor dem 1.1. × Nutzen pro kWh PV im gemessenen Zeitraum
     expect(a.geschaetzt).toBeCloseTo(30500 * (a.gemessen / 9500))
@@ -138,12 +156,14 @@ describe('Gesamtrechnung: Prüfliste', () => {
     expect(r('bezug').amStichtag).toBe(true)
     expect(r('wp').start?.quelle).toBe('ablesung')
     expect(r('wp').amStichtag).toBe(false)
-    expect(r('pv').start).toEqual({ v: 30500, quelle: 'jahreswert' })
+    expect(r('pv').jahreswert).toBe(true)
+    expect(r('pv').start?.quelle).toBe('jahreswert')
     expect(r('pv').zuletzt?.day).toBe(toDay('2026-12-01'))
     expect(r('pv').amStichtag).toBe(false)
-    // Hausverbrauch ohne Jahreswert und ohne Stand vor dem 1.1.: fehlt
-    expect(r('wrHaus').start).toBeUndefined()
-    expect(r('wb').start).toBeUndefined()
-    expect(r('wb').zuletzt).toBeUndefined()
+    // PV, Haus und Wallbox brauchen keinen Stand am 1.1.
+    expect(r('wrHaus').jahreswert).toBe(true)
+    expect(r('wb').start?.quelle).toBe('jahreswert')
+    expect(r('wb').amStichtag).toBe(false)
+    expect(r('bezug').jahreswert).toBe(false)
   })
 })

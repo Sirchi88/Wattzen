@@ -147,10 +147,6 @@ export function SaldoHero({
   const E = (x: number) => energy(x)
   const slides: Slide[] = [
     {
-      key: 'saldo', name: 'Bilanz', v, digits: Math.abs(v) < 100 ? 2 : 0, unit: '€', gelb: v >= 0,
-      wort: v >= 0 ? 'im Plus' : 'im Minus', sub,
-    },
-    {
       key: 'kosten', name: 'Stromkosten', v: b.netto, digits: Math.abs(b.netto) < 100 ? 2 : 0, unit: '€', gelb: true,
       wort: 'Stromkosten',
       sub: (
@@ -177,6 +173,10 @@ export function SaldoHero({
           )}
         </span>
       ),
+    },
+    {
+      key: 'saldo', name: 'Bilanz', v, digits: Math.abs(v) < 100 ? 2 : 0, unit: '€', gelb: v >= 0,
+      wort: v >= 0 ? 'im Plus' : 'im Minus', sub,
     },
     {
       key: 'bezug', name: 'Bezogen', v: E(b.bezug).v, digits: E(b.bezug).digits, unit: E(b.bezug).unit, gelb: true,

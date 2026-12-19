@@ -1089,7 +1089,12 @@ function GesamtCheckCard({ model, daily, stichtag, setStichtag }: { model: Model
             <tr key={r.key}>
               <th>{r.name}</th>
               <td>
-                {r.start ? (
+                {r.jahreswert ? (
+                  <>
+                    <span className="ok">✓</span> nicht nötig
+                    <small>Jahreswert</small>
+                  </>
+                ) : r.start ? (
                   <>
                     <span className="ok">✓</span> {stand(Math.round(r.start.v * 100) / 100)}
                     <small>{quelle[r.start.quelle]}</small>
@@ -1119,8 +1124,8 @@ function GesamtCheckCard({ model, daily, stichtag, setStichtag }: { model: Model
       )}
       {fehltStart.length > 0 && (
         <p className="help">
-          Für den 1.1. fehlt: {fehltStart.map((r) => r.name).join(', ')}. Trag dazu beim Stichtag zusätzlich den Wert „seit 1.1.“ ein
-          {fehltStart.some((r) => r.key === 'bezug' || r.key === 'einsp') ? ' – für Netzbezug und Einspeisung eine Ablesung am oder vor dem 1.1.' : ''}.
+          Für den 1.1. fehlt der Zählerstand: {fehltStart.map((r) => r.name).join(', ')}. Dafür braucht es eine Ablesung am oder vor dem 1.1.
+          (unter „Erfassen“ mit dem Datum 1.1.).
         </p>
       )}
       {!fehltStart.length && !fehltEnde.length && <p className="help hl">Alles da – die Gesamtrechnung {y} ist vollständig.</p>}
@@ -1162,7 +1167,7 @@ function GesamtPage({ model, daily }: { model: Model; daily: Daily }) {
 
       <Group
         title="Werte eintragen"
-        help="Alle Felder sind optional – trag ein, was du hast. „Gesamt“ bzw. Zählerstand ist der durchlaufende Stand. Mit dem Wert „seit 1.1.“ kennt WATTZEN auch den Stand am 1. Januar. Hausverbrauch laut WechselRichter ist ohne Wärmepumpe und Wallbox."
+        help="Alle Felder sind optional – trag ein, was du hast. Netzbezug, Einspeisung und Wärmepumpe als Zählerstand; PV-Ertrag, Hausverbrauch und Wallbox als Jahreswert seit 1.1., so wie ihn die Apps anzeigen. Am 1.1. fängt der Jahreswert wieder bei 0 an – das rechnet WATTZEN selbst ein."
       >
         <ListEditor<GesamtForm>
           items={items}
@@ -1171,13 +1176,9 @@ function GesamtPage({ model, daily }: { model: Model; daily: Daily }) {
             { key: 'bezug', label: 'Netzbezug Zählerstand', type: 'num', unit: 'kWh', optional: true },
             { key: 'einsp', label: 'Einspeisung Zählerstand', type: 'num', unit: 'kWh', optional: true },
             { key: 'wp', label: 'Wärmepumpe Zählerstand', type: 'num', unit: 'kWh', optional: true },
-            { key: 'wpJahr', label: 'Wärmepumpe seit 1.1.', type: 'num', unit: 'kWh', optional: true },
-            { key: 'pv', label: 'PV-Ertrag gesamt', type: 'num', unit: 'kWh', optional: true },
-            { key: 'pvJahr', label: 'PV-Ertrag seit 1.1.', type: 'num', unit: 'kWh', optional: true },
-            { key: 'haus', label: 'Hausverbrauch gesamt', type: 'num', unit: 'kWh', optional: true },
-            { key: 'hausJahr', label: 'Hausverbrauch seit 1.1.', type: 'num', unit: 'kWh', optional: true },
-            { key: 'wb', label: 'Wallbox Zählerstand', type: 'num', unit: 'kWh', optional: true },
-            { key: 'wbJahr', label: 'Wallbox seit 1.1.', type: 'num', unit: 'kWh', optional: true },
+            { key: 'pvJahr', label: 'PV-Ertrag seit 1.1.', type: 'num', unit: 'kWh', optional: true, help: 'Jahreswert aus der WechselRichter-App' },
+            { key: 'hausJahr', label: 'Hausverbrauch seit 1.1.', type: 'num', unit: 'kWh', optional: true, help: 'ohne Wärmepumpe und Wallbox' },
+            { key: 'wbJahr', label: 'Wallbox seit 1.1.', type: 'num', unit: 'kWh', optional: true, help: 'Jahreswert aus der Wallbox-App' },
             { key: 'notiz', label: 'Notiz', type: 'text', optional: true },
           ]}
           addLabel="Werte eintragen"
@@ -1188,12 +1189,12 @@ function GesamtPage({ model, daily }: { model: Model; daily: Daily }) {
           summary={(g) => (
             <>
               <b className="num">
-                {fmtDay(toDay(g.date))} · PV {kwh(g.pv)}
+                {fmtDay(toDay(g.date))} · PV seit 1.1. {kwh(g.pvJahr ?? g.pv)}
               </b>
               <small className="num">
                 {g.bezug !== undefined ? `Bezug ${stand(g.bezug)} · ` : ''}
                 {g.einsp !== undefined ? `Einspeisung ${stand(g.einsp)} · ` : ''}
-                Haus {kwh(g.haus)} · WP {kwh(g.wp)} · Wallbox {kwh(g.wb)}
+                WP {kwh(g.wp)} · Haus seit 1.1. {kwh(g.hausJahr ?? g.haus)} · Wallbox seit 1.1. {kwh(g.wbJahr ?? g.wb)}
                 {g.notiz ? ` · ${g.notiz}` : ''}
               </small>
             </>

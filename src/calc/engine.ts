@@ -1,4 +1,4 @@
-import { daysInMonth, parts, toDay } from '../lib/dates'
+import { dayOf, daysInMonth, fromDay, parts, toDay } from '../lib/dates'
 import type { CustomCosts, FeedIn, GesamtEintrag, MeterChange, Model, Reading, SplitMethod, Tariff } from '../types'
 import { BUILTIN_IDS, customMeters } from './meters'
 
@@ -51,30 +51,60 @@ export function buildSeries(readings: Reading[], changes: MeterChange[], keys: s
 }
 
 /**
- * Einträge der Gesamtrechnung als Stützpunkte für PV-Ertrag, Hausverbrauch (WechselRichter) und Wallbox.
- * Ist neben dem Gesamtstand auch der Wert „seit 1.1.“ bekannt, entsteht ein zusätzlicher Punkt am 1. Januar
- * (Gesamt − Jahreswert) – so deckt schon der erste Eintrag das ganze Jahr ab.
+ * Einträge der Gesamtrechnung als Stützpunkte.
+ *
+ * PV-Ertrag, Hausverbrauch und Wallbox kommen als Jahreswerte („seit 1.1.“): Jedes Jahr beginnt am 1. Januar bei 0.
+ * Daraus wird eine durchlaufende Reihe: Der Jahreswert zählt auf einen Sockel, und der Sockel des Folgejahres
+ * ist der Stand zum Jahresende (letzter Eintrag, falls nötig bis 31.12. fortgeschrieben).
+ * Ältere Einträge mit Gesamtstand werden weiter gelesen, wenn es für diesen Wert keine Jahreswerte gibt.
+ * Die Wärmepumpe kommt als Zählerstand.
  */
 export function gesamtPunkte(gs: GesamtEintrag[]): Reading[] {
   const out: Reading[] = []
-  const map: [keyof GesamtEintrag, keyof GesamtEintrag, string][] = [
-    ['pv', 'pvJahr', 'pv'],
-    ['haus', 'hausJahr', 'wrHaus'],
-    ['wb', 'wbJahr', 'wb'],
-    ['wp', 'wpJahr', 'wp'],
+  const jahrFelder: [keyof GesamtEintrag, keyof GesamtEintrag, string][] = [
+    ['pvJahr', 'pv', 'pv'],
+    ['hausJahr', 'haus', 'wrHaus'],
+    ['wbJahr', 'wb', 'wb'],
   ]
-  for (const g of gs) {
-    const values: Reading['values'] = {}
-    const jan: Reading['values'] = {}
-    for (const [k, kj, key] of map) {
-      const v = g[k] as number | undefined
-      const j = g[kj] as number | undefined
-      if (typeof v !== 'number') continue
-      values[key] = v
-      if (typeof j === 'number' && j >= 0 && j <= v) jan[key] = v - j
+  const sorted = [...gs].sort((a, b) => (a.date < b.date ? -1 : 1))
+  for (const [kj, kg, key] of jahrFelder) {
+    const mitJahr = sorted.filter((g) => typeof g[kj] === 'number')
+    if (mitJahr.length) {
+      // Jahreswerte → durchlaufende Reihe
+      let sockel = 0
+      let jahr = Number(mitJahr[0].date.slice(0, 4))
+      let letzter: { day: number; j: number } | undefined
+      const jan1 = (y: number) => dayOf(y, 0, 1)
+      out.push({ id: `gj-${key}-${jahr}`, date: fromDay(jan1(jahr)), values: { [key]: 0 } })
+      for (const g of mitJahr) {
+        const y = Number(g.date.slice(0, 4))
+        while (y > jahr) {
+          // Jahreswechsel: Stand zum 1.1. des Folgejahres = Sockel + Jahreswert zum Jahresende
+          const ende = letzter
+            ? letzter.j + (letzter.j / Math.max(1, letzter.day - jan1(jahr))) * (jan1(jahr + 1) - letzter.day)
+            : 0
+          sockel += ende
+          jahr++
+          letzter = undefined
+          out.push({ id: `gj-${key}-${jahr}`, date: fromDay(jan1(jahr)), values: { [key]: sockel } })
+        }
+        const j = g[kj] as number
+        out.push({ id: `g-${key}-${g.id}`, date: g.date, values: { [key]: sockel + j } })
+        letzter = { day: toDay(g.date), j }
+      }
+    } else {
+      for (const g of sorted) {
+        const v = g[kg] as number | undefined
+        if (typeof v === 'number') out.push({ id: `g-${key}-${g.id}`, date: g.date, values: { [key]: v } })
+      }
     }
-    if (Object.keys(values).length) out.push({ id: `g-${g.id}`, date: g.date, values })
-    if (Object.keys(jan).length) out.push({ id: `g1-${g.id}`, date: `${g.date.slice(0, 4)}-01-01`, values: jan })
+  }
+  // Wärmepumpe: Zählerstand (ein älterer Eintrag „seit 1.1.“ ergibt zusätzlich den Stand am 1. Januar)
+  for (const g of sorted) {
+    if (typeof g.wp !== 'number') continue
+    out.push({ id: `g-wp-${g.id}`, date: g.date, values: { wp: g.wp } })
+    if (typeof g.wpJahr === 'number' && g.wpJahr >= 0 && g.wpJahr <= g.wp)
+      out.push({ id: `g1-wp-${g.id}`, date: `${g.date.slice(0, 4)}-01-01`, values: { wp: g.wp - g.wpJahr } })
   }
   return out
 }

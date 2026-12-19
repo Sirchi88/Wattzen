@@ -3023,3 +3023,29 @@ input[type='date']::-webkit-date-and-time-value {
   font-size: 11.5px;
   font-weight: 700;
 }
+
+/* Amortisation als Karte */
+.amort-main {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.amort-when {
+  font: 400 34px/1 var(--display);
+  text-transform: uppercase;
+  color: var(--acc-text);
+}
+.amort-card > .btn,
+.amort-card + .btn {
+  align-self: flex-start;
+}
+/* Abschlussbalken nur am Kartenende bis an den Rand ziehen */
+.rows div.total {
+  margin: 6px -18px 0;
+}
+.ledger-card > .rows:last-child div.total {
+  margin-bottom: -18px;
+}
+.ledger-card > .rows:not(:last-child) {
+  margin-bottom: 4px;
+}

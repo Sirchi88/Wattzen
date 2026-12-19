@@ -30,11 +30,11 @@ function Bar({ parts, total }: { parts: { label: string; v: number; cls: string 
  * Gesamtrechnung: Was die PV-Anlage produziert hat, was im Haus verbraucht, bezogen und eingespeist wurde –
  * und was der Strom ohne PV gekostet hätte.
  */
-export function GesamtCard({ g, onEdit }: { g: Gesamtrechnung | undefined; onEdit: () => void }) {
+export function GesamtCard({ g, onEdit, title = 'Gesamtrechnung' }: { g: Gesamtrechnung | undefined; onEdit: () => void; title?: string }) {
   if (!g) {
     return (
       <section className="card ledger-card gesamt">
-        <h2 className="label">Gesamtrechnung</h2>
+        <h2 className="label">{title}</h2>
         <p className="muted">
           Trag einmal alle Werte ein – Netzbezug, Einspeisung, Wärmepumpe, PV-Ertrag, Hausverbrauch und Wallbox. Die Seite zeigt dir,
           was vom 1.1. schon da ist. Dann siehst du hier, was du produziert, verbraucht, bezogen und eingespeist hast – und was
@@ -56,7 +56,7 @@ export function GesamtCard({ g, onEdit }: { g: Gesamtrechnung | undefined; onEdi
   return (
     <section className="card ledger-card gesamt" aria-label="Gesamtrechnung">
       <div className="ledger-head">
-        <h2 className="label">Gesamtrechnung</h2>
+        <h2 className="label">{title}</h2>
         <ul className="chips">
           <li>{num(g.autarkie * 100, 0)} % Autarkie</li>
           <li>{num(g.eigenverbrauch * 100, 0)} % Eigenverbrauch</li>

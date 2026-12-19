@@ -9,18 +9,21 @@ import type { Model, View } from '../types'
 import { Days, Seg } from '../ui/bits'
 import { Calendar, pickRange } from '../ui/Calendar'
 import type { WeatherState } from '../weather'
+import { AmortCard } from './AmortCard'
 import { useAnalysis } from './analysis'
+import { GesamtCard } from './GesamtCard'
 import { BilanzDetails, CustomLedger, tarifInfo, ContractHints, ForecastBasis, ForecastSaldo, LastReading, SaldoHero, Stat } from './cards'
 
 export type OvRange = 'last' | 'halb' | 'jahr' | 'custom'
 
 export function Overview({
-  model, daily, weather, go, initialRange = 'jahr',
+  model, daily, weather, go, initialRange = 'jahr', openSettings,
 }: {
   model: Model
   daily: Daily
   weather?: WeatherState
   go: (v: View) => void
+  openSettings: (page: string) => void
   initialRange?: OvRange
 }) {
   const an = useAnalysis(model, daily, weather)
@@ -55,6 +58,14 @@ export function Overview({
   )
   const custDiff = cb.filter((c) => c.hatAbschlag && c.n > 0)
   const saldo = b.saldo + custDiff.reduce((s, c) => s + c.diff, 0)
+  // Gesamtjahresbilanz: immer vom 1.1. bis zur letzten Ablesung, unabhängig vom gewählten Zeitraum
+  const gJahr = useMemo(() => {
+    if (!daily.days.length) return undefined
+    const y0 = dayOf(parts(daily.end - 1).y, 0, 1)
+    const tj = aggregate(daily, y0, daily.end)
+    const sz = sonderZeitraum(daily, y0, daily.end, today)
+    return gesamtrechnung(tj, bilanz(tj, sonderSumme(model, sz.from, sz.to)))
+  }, [daily, model, today])
 
   if (!daily.days.length) {
     return (
@@ -155,6 +166,9 @@ export function Overview({
       </div>
 
       <BilanzDetails b={b} info={tarifInfo(model, range.to - 1)} days={t.days} />
+
+      <GesamtCard g={gJahr} title={`Gesamtjahresbilanz ${parts(daily.end - 1).y}`} onEdit={() => openSettings('gesamt')} />
+      <AmortCard a={an.amort} onEdit={() => openSettings('gesamt')} onSetup={() => openSettings('haus')} />
 
       {cb.length > 0 && (
         <div className="ledger">
