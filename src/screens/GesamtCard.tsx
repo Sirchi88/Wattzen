@@ -36,8 +36,9 @@ export function GesamtCard({ g, onEdit }: { g: Gesamtrechnung | undefined; onEdi
       <section className="card ledger-card gesamt">
         <h2 className="label">Gesamtrechnung</h2>
         <p className="muted">
-          Trag PV-Ertrag, Hausverbrauch und Wallbox aus deiner WechselRichter-App ein. Dann siehst du hier, was du produziert,
-          verbraucht, bezogen und eingespeist hast – und was dich der Strom ohne PV gekostet hätte.
+          Trag einmal alle Werte ein – Netzbezug, Einspeisung, Wärmepumpe, PV-Ertrag, Hausverbrauch und Wallbox. Die Seite zeigt dir,
+          was vom 1.1. schon da ist. Dann siehst du hier, was du produziert, verbraucht, bezogen und eingespeist hast – und was
+          dich der Strom ohne PV gekostet hätte.
         </p>
         <button type="button" className="btn primary" onClick={onEdit}>
           <PenLine size={14} aria-hidden /> Werte eintragen <ArrowRight size={14} aria-hidden />

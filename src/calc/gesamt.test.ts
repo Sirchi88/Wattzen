@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { toDay } from '../lib/dates'
 import type { GesamtEintrag } from '../types'
 import { aggregate, computeDaily, gesamtPunkte } from './engine'
-import { amortisation, bilanz, gesamtrechnung, vorjahrNutzen } from './finance'
+import { amortisation, bilanz, gesamtCheck, gesamtrechnung, vorjahrNutzen } from './finance'
 import { model, rd, tarif } from './testutil'
 
 // Ablesungen am Hauptzähler und an der WP; PV, Haus und Wallbox aus der Gesamtrechnung
@@ -119,5 +119,31 @@ describe('Amortisation mit Vorjahren', () => {
     expect(a.vorjahre).toBe(0)
     // 30.500 kWh vor dem 1.1. × Nutzen pro kWh PV im gemessenen Zeitraum
     expect(a.geschaetzt).toBeCloseTo(30500 * (a.gemessen / 9500))
+  })
+})
+
+describe('Gesamtrechnung: Prüfliste', () => {
+  it('zeigt, woher der Stand am 1.1. kommt und was zum Stichtag fehlt', () => {
+    const m2 = model({
+      readings: [
+        rd('2025-12-20', { bezug: 9900, einsp: 19900 }),
+        rd('2026-01-01', { bezug: 10000, einsp: 20000, wp: 5000 }),
+        rd('2026-12-19', { bezug: 13000, einsp: 26000 }),
+      ],
+      gesamt: [{ id: 'g', date: '2026-12-01', pv: 40000, pvJahr: 9500, haus: 20000 }],
+    })
+    const rows = gesamtCheck(m2, computeDaily(m2), toDay('2026-12-19'))
+    const r = (k: string) => rows.find((x) => x.key === k)!
+    expect(r('bezug').start).toEqual({ v: 10000, quelle: 'ablesung' })
+    expect(r('bezug').amStichtag).toBe(true)
+    expect(r('wp').start?.quelle).toBe('ablesung')
+    expect(r('wp').amStichtag).toBe(false)
+    expect(r('pv').start).toEqual({ v: 30500, quelle: 'jahreswert' })
+    expect(r('pv').zuletzt?.day).toBe(toDay('2026-12-01'))
+    expect(r('pv').amStichtag).toBe(false)
+    // Hausverbrauch ohne Jahreswert und ohne Stand vor dem 1.1.: fehlt
+    expect(r('wrHaus').start).toBeUndefined()
+    expect(r('wb').start).toBeUndefined()
+    expect(r('wb').zuletzt).toBeUndefined()
   })
 })

@@ -5,7 +5,7 @@ import {
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { advise } from '../calc/advice'
 import { feedInAt, tariffAt, validAt, type Daily } from '../calc/engine'
-import { contractHints, vorjahrNutzen } from '../calc/finance'
+import { contractHints, gesamtCheck, vorjahrNutzen } from '../calc/finance'
 import { readingReminder } from '../calc/ics'
 import { GROUPS, meterName, orderedGroups } from '../calc/meters'
 import {
@@ -1059,41 +1059,131 @@ function HeatPage({ model }: { model: Model }) {
 
 /* ───────────── Gesamtrechnung ───────────── */
 
-function GesamtPage({ model }: { model: Model }) {
+type GesamtForm = GesamtEintrag & { bezug?: number; einsp?: number }
+
+function GesamtCheckCard({ model, daily, stichtag, setStichtag }: { model: Model; daily: Daily; stichtag: string; setStichtag: (v: string) => void }) {
+  const day = toDay(stichtag)
+  const rows = gesamtCheck(model, daily, day)
+  const y = stichtag.slice(0, 4)
+  const fehltStart = rows.filter((r) => !r.start)
+  const fehltEnde = rows.filter((r) => !r.amStichtag)
+  const quelle = { ablesung: 'Ablesung', jahreswert: 'aus „seit 1.1.“', berechnet: 'berechnet' } as const
+  return (
+    <section className="card ledger-card check-card" aria-label="Was für die Gesamtrechnung da ist">
+      <div className="ledger-head">
+        <h3 className="label">Gesamtrechnung {y}: Was ist da?</h3>
+        <Field label="Stichtag" help="Heute oder später der 31.12.">
+          <input type="date" value={stichtag} onChange={(e) => e.target.value && setStichtag(e.target.value)} />
+        </Field>
+      </div>
+      <table className="check-table">
+        <thead>
+          <tr>
+            <th>Wert</th>
+            <th>Stand 1.1.</th>
+            <th>{fmtDay(day).slice(0, 6)}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.key}>
+              <th>{r.name}</th>
+              <td>
+                {r.start ? (
+                  <>
+                    <span className="ok">✓</span> {stand(Math.round(r.start.v * 100) / 100)}
+                    <small>{quelle[r.start.quelle]}</small>
+                  </>
+                ) : (
+                  <span className="miss">fehlt</span>
+                )}
+              </td>
+              <td>
+                {r.amStichtag ? (
+                  <span className="ok">✓ da</span>
+                ) : (
+                  <>
+                    <span className="miss">eintragen</span>
+                    {r.zuletzt && <small>zuletzt {fmtDay(r.zuletzt.day).slice(0, 6)}</small>}
+                  </>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {fehltEnde.length > 0 && (
+        <p className="help">
+          Zum {fmtDay(day)} noch eintragen: <b className="hl">{fehltEnde.map((r) => r.name).join(', ')}</b>.
+        </p>
+      )}
+      {fehltStart.length > 0 && (
+        <p className="help">
+          Für den 1.1. fehlt: {fehltStart.map((r) => r.name).join(', ')}. Trag dazu beim Stichtag zusätzlich den Wert „seit 1.1.“ ein
+          {fehltStart.some((r) => r.key === 'bezug' || r.key === 'einsp') ? ' – für Netzbezug und Einspeisung eine Ablesung am oder vor dem 1.1.' : ''}.
+        </p>
+      )}
+      {!fehltStart.length && !fehltEnde.length && <p className="help hl">Alles da – die Gesamtrechnung {y} ist vollständig.</p>}
+    </section>
+  )
+}
+
+function GesamtPage({ model, daily }: { model: Model; daily: Daily }) {
   const kwh = (v?: number) => (v === undefined ? '–' : `${stand(v)} kWh`)
   const tLast = [...model.tariffs].filter((t) => t.kind === 'haushalt').sort((a, b) => (a.from < b.from ? 1 : -1))[0]
   const fLast = [...model.feedins].sort((a, b) => (a.from < b.from ? 1 : -1))[0]
   const invest = (model.settings.house.investPv ?? 0) + (model.settings.house.investSpeicher ?? 0)
+  const [stichtag, setStichtag] = useState(todayIso())
+  const readingOn = (date: string) => model.readings.find((r) => r.date === date)
+  const items: GesamtForm[] = [...model.gesamt]
+    .sort((a, b) => (a.date < b.date ? 1 : -1))
+    .map((g) => ({ ...g, bezug: readingOn(g.date)?.values.bezug, einsp: readingOn(g.date)?.values.einsp }))
+
+  async function speichern(f: GesamtForm) {
+    const { bezug, einsp, ...g } = f
+    // Netzbezug und Einspeisung gehören zur normalen Ablesung dieses Tages
+    if (bezug !== undefined || einsp !== undefined) {
+      const r = readingOn(f.date)
+      const values = { ...(r?.values ?? {}), ...(bezug !== undefined ? { bezug } : {}), ...(einsp !== undefined ? { einsp } : {}) }
+      await db.readings.put({ id: r?.id ?? uid(), date: f.date, time: r?.time, values })
+    }
+    await db.gesamt.put(g)
+  }
+
   return (
     <div className="sub">
       <p className="help">
-        Trag hier ein, was deine WechselRichter-App und die Wallbox anzeigen – so oft du willst, z. B. einmal im Monat.
-        Netzbezug und Einspeisung kommen aus deinen normalen Ablesungen; die Wärmepumpe kannst du dort oder hier eintragen. Daraus entsteht in der Auswertung die
-        Gesamtrechnung: produziert, verbraucht, bezogen, eingespeist und was dir die PV-Anlage gespart hat.
+        Hier trägst du alle Werte für die Gesamtrechnung ein – so oft du willst, z. B. einmal im Monat und zum 31.12.
+        Netzbezug und Einspeisung landen als normale Ablesung im Verlauf. Daraus entsteht in der Auswertung die Gesamtrechnung:
+        produziert, verbraucht, bezogen, eingespeist und was dir die PV-Anlage gespart hat.
       </p>
 
+      <GesamtCheckCard model={model} daily={daily} stichtag={stichtag} setStichtag={setStichtag} />
+
       <Group
-        title="Werte aus WechselRichter, Wärmepumpe und Wallbox"
-        help="„Gesamt“ ist der durchlaufende Stand seit Inbetriebnahme. Trägst du zusätzlich den Wert „seit 1.1.“ ein, kennt WATTZEN auch den Stand am 1. Januar – dann reicht ein einziger Eintrag für das ganze Jahr. Hausverbrauch laut WechselRichter ist ohne Wärmepumpe und Wallbox."
+        title="Werte eintragen"
+        help="Alle Felder sind optional – trag ein, was du hast. „Gesamt“ bzw. Zählerstand ist der durchlaufende Stand. Mit dem Wert „seit 1.1.“ kennt WATTZEN auch den Stand am 1. Januar. Hausverbrauch laut WechselRichter ist ohne Wärmepumpe und Wallbox."
       >
-        <ListEditor<GesamtEintrag>
-          items={[...model.gesamt].sort((a, b) => (a.date < b.date ? 1 : -1))}
+        <ListEditor<GesamtForm>
+          items={items}
           fields={[
             { key: 'date', label: 'Datum', type: 'date' },
+            { key: 'bezug', label: 'Netzbezug Zählerstand', type: 'num', unit: 'kWh', optional: true },
+            { key: 'einsp', label: 'Einspeisung Zählerstand', type: 'num', unit: 'kWh', optional: true },
+            { key: 'wp', label: 'Wärmepumpe Zählerstand', type: 'num', unit: 'kWh', optional: true },
+            { key: 'wpJahr', label: 'Wärmepumpe seit 1.1.', type: 'num', unit: 'kWh', optional: true },
             { key: 'pv', label: 'PV-Ertrag gesamt', type: 'num', unit: 'kWh', optional: true },
             { key: 'pvJahr', label: 'PV-Ertrag seit 1.1.', type: 'num', unit: 'kWh', optional: true },
             { key: 'haus', label: 'Hausverbrauch gesamt', type: 'num', unit: 'kWh', optional: true },
             { key: 'hausJahr', label: 'Hausverbrauch seit 1.1.', type: 'num', unit: 'kWh', optional: true },
-            { key: 'wp', label: 'Wärmepumpe Zählerstand', type: 'num', unit: 'kWh', optional: true },
-            { key: 'wpJahr', label: 'Wärmepumpe seit 1.1.', type: 'num', unit: 'kWh', optional: true },
             { key: 'wb', label: 'Wallbox Zählerstand', type: 'num', unit: 'kWh', optional: true },
             { key: 'wbJahr', label: 'Wallbox seit 1.1.', type: 'num', unit: 'kWh', optional: true },
             { key: 'notiz', label: 'Notiz', type: 'text', optional: true },
           ]}
           addLabel="Werte eintragen"
           empty="Noch keine Werte eingetragen."
-          defaults={() => ({ date: todayIso() })}
-          save={(g) => db.gesamt.put(g)}
+          defaults={() => ({ date: stichtag })}
+          save={speichern}
           remove={(g) => db.gesamt.delete(g.id)}
           summary={(g) => (
             <>
@@ -1101,13 +1191,15 @@ function GesamtPage({ model }: { model: Model }) {
                 {fmtDay(toDay(g.date))} · PV {kwh(g.pv)}
               </b>
               <small className="num">
-                {g.pvJahr !== undefined ? `seit 1.1.: ${stand(g.pvJahr)} kWh · ` : ''}Haus {kwh(g.haus)}
-                {g.hausJahr !== undefined ? ` (seit 1.1.: ${stand(g.hausJahr)})` : ''} · WP {kwh(g.wp)} · Wallbox {kwh(g.wb)}
+                {g.bezug !== undefined ? `Bezug ${stand(g.bezug)} · ` : ''}
+                {g.einsp !== undefined ? `Einspeisung ${stand(g.einsp)} · ` : ''}
+                Haus {kwh(g.haus)} · WP {kwh(g.wp)} · Wallbox {kwh(g.wb)}
                 {g.notiz ? ` · ${g.notiz}` : ''}
               </small>
             </>
           )}
         />
+        <p className="fineprint">Löschen entfernt nur die Werte dieser Seite; Netzbezug und Einspeisung bleiben als Ablesung im Verlauf.</p>
       </Group>
 
       <Group
@@ -1257,7 +1349,7 @@ export function Admin({
           {page === 'daten' && <DataPage model={model} />}
           {page === 'ueber' && <AboutPage model={model} />}
           {page === 'heizung' && <HeatPage model={model} />}
-          {page === 'gesamt' && <GesamtPage model={model} />}
+          {page === 'gesamt' && <GesamtPage model={model} daily={daily} />}
         </>
       )}
     </section>

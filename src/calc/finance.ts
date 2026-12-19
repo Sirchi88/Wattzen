@@ -357,3 +357,57 @@ export function sonderSumme(model: Pick<Model, 'sonderzahlungen'>, from: number,
 export function sonderZeitraum(daily: Daily, from: number, to: number, today: number) {
   return { from, to: to >= daily.end ? Math.max(to, today + 1) : to }
 }
+
+/* ───────────── Gesamtrechnung: Was ist da, was fehlt? ───────────── */
+
+export type CheckKey = 'bezug' | 'einsp' | 'wp' | 'pv' | 'wrHaus' | 'wb'
+export const CHECK_NAME: Record<CheckKey, string> = {
+  bezug: 'Netzbezug',
+  einsp: 'Einspeisung',
+  wp: 'Wärmepumpe',
+  pv: 'PV-Ertrag',
+  wrHaus: 'Hausverbrauch',
+  wb: 'Wallbox',
+}
+
+export interface CheckRow {
+  key: CheckKey
+  name: string
+  /** Stand am 1.1. */
+  start?: { v: number; quelle: 'ablesung' | 'jahreswert' | 'berechnet' }
+  /** letzter bekannter Stand bis zum Stichtag */
+  zuletzt?: { v: number; day: number }
+  /** am Stichtag vorhanden */
+  amStichtag: boolean
+}
+
+/**
+ * Für das Jahr des Stichtags: Welche Stände sind am 1. Januar bekannt (aus einer Ablesung, aus „seit 1.1.“
+ * oder zwischen zwei Ablesungen berechnet), und welche liegen schon für den Stichtag vor?
+ */
+export function gesamtCheck(model: Pick<Model, 'readings' | 'gesamt'>, daily: Daily, stichtag: number): CheckRow[] {
+  const y = parts(stichtag).y
+  const jan1 = toDay(`${y}-01-01`)
+  const keys: CheckKey[] = ['bezug', 'einsp', 'wp', 'pv', 'wrHaus', 'wb']
+  const gesamtFeld: Partial<Record<CheckKey, 'wp' | 'pv' | 'haus' | 'wb'>> = { wp: 'wp', pv: 'pv', wrHaus: 'haus', wb: 'wb' }
+  return keys.map((key) => {
+    const pts = daily.series[key] ?? []
+    const at = pts.find((p) => p.day === jan1)
+    let start: CheckRow['start']
+    if (at) {
+      const ausAblesung = model.readings.some((r) => toDay(r.date) === jan1 && r.values[key] !== undefined)
+      const ausGesamt = model.gesamt.some((g) => g.date === `${y}-01-01` && gesamtFeld[key] && g[gesamtFeld[key]!] !== undefined)
+      start = { v: at.v, quelle: ausAblesung || ausGesamt ? 'ablesung' : 'jahreswert' }
+    } else {
+      const before = [...pts].reverse().find((p) => p.day < jan1)
+      const after = pts.find((p) => p.day > jan1)
+      if (before && after) start = { v: before.v + ((after.v - before.v) * (jan1 - before.day)) / (after.day - before.day), quelle: 'berechnet' }
+    }
+    const last = [...pts].reverse().find((p) => p.day <= stichtag && p.day >= jan1)
+    return {
+      key, name: CHECK_NAME[key], start,
+      zuletzt: last && last.day > jan1 ? { v: last.v, day: last.day } : undefined,
+      amStichtag: !!last && last.day === stichtag,
+    }
+  })
+}

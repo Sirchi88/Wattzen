@@ -214,7 +214,7 @@ export function Entry({
     <section className="screen narrow has-savebar">
       {!editId && (
         <button type="button" className="btn gesamt-link" onClick={openGesamt}>
-          <Sun size={14} aria-hidden /> PV-Ertrag und Hausverbrauch eintragen
+          <Sun size={14} aria-hidden /> Gesamtrechnung: alle Werte eintragen
         </button>
       )}
       <EntryForm
