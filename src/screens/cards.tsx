@@ -1,7 +1,7 @@
 import { CalendarPlus, X } from 'lucide-react'
 import { useRef, useState, type ReactNode } from 'react'
 import { feedInAt, tariffAt, validAt, type Daily } from '../calc/engine'
-import { contractHints, type Bilanz, type ContractHint, type CustomBilanz } from '../calc/finance'
+import { contractHints, type Bilanz, type ContractHint, type CustomBilanz, type Gesamtrechnung } from '../calc/finance'
 import { meterName } from '../calc/meters'
 import { makeIcs } from '../calc/ics'
 import type { SmartForecast } from '../calc/smart'
@@ -127,7 +127,7 @@ interface Slide {
  * Bezug, Einspeisung und Wärmepumpe – alle im selben Stil.
  */
 export function SaldoHero({
-  v, eyebrow, sub, b, days, wp,
+  v, eyebrow, sub, b, days, wp, g,
 }: {
   v: number
   eyebrow: ReactNode
@@ -136,6 +136,8 @@ export function SaldoHero({
   days: number
   /** Wärmepumpe kWh im Zeitraum, wenn erfasst */
   wp?: number
+  /** Gesamtrechnung, wenn PV-Werte da sind */
+  g?: Gesamtrechnung
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const [cur, setCur] = useState(0)
@@ -184,6 +186,26 @@ export function SaldoHero({
       key: 'einsp', name: 'Eingespeist', v: E(b.einsp).v, digits: E(b.einsp).digits, unit: E(b.einsp).unit, gelb: true,
       wort: 'eingespeist', sub: `${perDay(b.einsp)} · ${eur(b.verguetung)} € Vergütung`,
     },
+    ...(g
+      ? [{
+          key: 'gespart', name: 'PV gespart', v: g.gespart, digits: Math.abs(g.gespart) < 100 ? 2 : 0, unit: '€', gelb: true,
+          wort: 'PV gespart',
+          sub: (
+            <span className="hero-eq">
+              <span>
+                <b>{eur(g.ohnePv)} €</b> ohne PV
+              </span>
+              <i aria-hidden>−</i>
+              <span>
+                <b>{eur(g.tatsaechlich)} €</b> mit PV
+              </span>
+              <span className="hero-eq-more">
+                <b>{kwhU(g.produziert)}</b> produziert · <b>{num(g.autarkie * 100, 0)} %</b> Autarkie
+              </span>
+            </span>
+          ),
+        } as Slide]
+      : []),
     ...(wp !== undefined
       ? [{
           key: 'wp', name: 'Wärmepumpe', v: E(wp).v, digits: E(wp).digits, unit: E(wp).unit, gelb: true,

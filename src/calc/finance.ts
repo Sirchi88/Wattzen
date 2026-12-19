@@ -1,5 +1,5 @@
-import { addMonths, fmtDayShort, monthStart, toDay } from '../lib/dates'
-import type { MeterConf, Model, Tariff } from '../types'
+import { addMonths, fmtDayShort, monthStart, parts, toDay } from '../lib/dates'
+import type { MeterConf, Model, Tariff, Vorjahr } from '../types'
 import { aggregate, perDayOfMonth, type Daily, type Totals } from './engine'
 import { customMeters, meterName } from './meters'
 
@@ -51,11 +51,15 @@ export function costTable(daily: Daily, from: number, to: number) {
 
 export interface Amortisation {
   invest: number
-  /** Nutzen bis zur letzten Ablesung (gemessen + geschätzt) */
+  /** Nutzen bis zur letzten Ablesung (Vorjahre + gemessen bzw. geschätzt) */
   nutzen: number
   gemessen: number
-  /** Schätzung für die Zeit zwischen Inbetriebnahme und erster Ablesung */
+  /** aus eingetragenen Vorjahren */
+  vorjahre: number
+  /** Schätzung für die Zeit vor den Daten, wenn keine Vorjahre eingetragen sind */
   geschaetzt: number
+  /** Vorjahre, die sich mit gemessenen Daten überschneiden und deshalb nicht zählen */
+  ignoriert: number[]
   pct: number
   /** Nutzen pro Jahr (letzte 12 Monate oder hochgerechnet) */
   proJahr: number
@@ -63,33 +67,98 @@ export interface Amortisation {
   tag?: number
 }
 
+/** Nutzen eines Vorjahres: selbst genutzter PV-Strom × Arbeitspreis + Einspeisung × Vergütung. */
+export const vorjahrNutzen = (v: Vorjahr) => (Math.max(0, v.pv - v.einsp) * v.ap + v.einsp * v.ct) / 100
+
 /**
- * Nutzen = Ersparnis durch Eigenverbrauch + Einspeisevergütung.
- * Vor der ersten Ablesung wird anhand des PV-Gesamtzählers geschätzt
- * (mit Eigenverbrauchsquote und Preisen der gemessenen Zeit).
+ * Nutzen = Ersparnis durch selbst genutzten PV-Strom + Einspeisevergütung.
+ * Eingetragene Vorjahre zählen für die Jahre vor den gemessenen Daten. Ohne Vorjahre wird
+ * die Zeit seit Inbetriebnahme aus dem PV-Gesamtzähler geschätzt (markiert).
  */
 export function amortisation(daily: Daily, m: Model): Amortisation | undefined {
   const h = m.settings.house
   const invest = (h.investPv ?? 0) + (h.investSpeicher ?? 0)
   if (invest <= 0 || !daily.days.length) return undefined
   const all = aggregate(daily, daily.start, daily.end)
-  if (!all.nPv) return undefined
+  const vj = m.vorjahre ?? []
+  if (!all.nPv && !vj.length) return undefined
   const gemessen = all.ersparnis + all.verg
+  const firstPvDay = daily.days.findIndex((d) => d.nPv > 0)
+  const startJahr = parts(firstPvDay >= 0 ? daily.start + firstPvDay : daily.start).y
+  const gueltig = vj.filter((v) => v.jahr < startJahr)
+  const ignoriert = vj.filter((v) => v.jahr >= startJahr).map((v) => v.jahr)
+  const vorjahre = gueltig.reduce((s, v) => s + vorjahrNutzen(v), 0)
   let geschaetzt = 0
   const firstPv = daily.series.pv[0]
-  if (h.inbetrieb && firstPv && toDay(h.inbetrieb) < firstPv.day) {
-    // Zählerstand des PV-Ertrags bei der ersten Ablesung = Ertrag seit Inbetriebnahme
-    const raw = m.readings.filter((r) => r.values.pv !== undefined).sort((a, b) => (a.date < b.date ? -1 : 1))[0]?.values.pv ?? 0
-    const proKwhPv = all.pv > 0 ? gemessen / all.pv : 0
-    geschaetzt = Math.max(0, raw) * proKwhPv
+  if (!vj.length && h.inbetrieb && firstPv && toDay(h.inbetrieb) < firstPv.day && all.pv > 0) {
+    // PV-Gesamtstand zu Beginn der Daten = Ertrag seit Inbetriebnahme
+    geschaetzt = Math.max(0, firstPv.v) * (gemessen / all.pv)
   }
-  const nutzen = gemessen + geschaetzt
+  const nutzen = gemessen + vorjahre + geschaetzt
   const len = Math.min(365, daily.end - daily.start)
   const last = aggregate(daily, daily.end - len, daily.end)
-  const proJahr = len > 0 ? ((last.ersparnis + last.verg) / len) * 365 : 0
+  let proJahr = len > 0 ? ((last.ersparnis + last.verg) / len) * 365 : 0
+  if (proJahr <= 0 && gueltig.length) proJahr = vorjahre / gueltig.length
   const rest = invest - nutzen
   const tag = rest <= 0 ? daily.end : proJahr > 0 ? Math.round(daily.end + (rest / proJahr) * 365) : undefined
-  return { invest, nutzen, gemessen, geschaetzt, pct: nutzen / invest, proJahr, tag }
+  return { invest, nutzen, gemessen, vorjahre, geschaetzt, ignoriert, pct: nutzen / invest, proJahr, tag }
+}
+
+/* ───────────── Gesamtrechnung ───────────── */
+
+export interface Gesamtrechnung {
+  /** Tage mit PV-Daten / Tage im Zeitraum */
+  abdeckung: number
+  produziert: number
+  eingespeist: number
+  bezogen: number
+  /** PV-Strom, der im Haus geblieben ist (direkt oder über den Speicher) */
+  selbstGenutzt: number
+  /** Gesamtverbrauch aus der Bilanz: Bezug + PV − Einspeisung */
+  verbrauch: number
+  /** Verbrauch laut Zählern, soweit vorhanden */
+  haus?: number
+  wp?: number
+  wb?: number
+  /** Bilanz − Summe der Zähler: Speicher- und Messverluste */
+  verluste?: number
+  autarkie: number
+  eigenverbrauch: number
+  /** Was der gesamte Verbrauch ohne PV gekostet hätte (Arbeitspreis + Grundgebühr) */
+  ohnePv: number
+  /** Was dich der Strom mit PV gekostet hat: Bezugskosten − Vergütung (ohne Bonus, der gälte auch ohne PV) */
+  tatsaechlich: number
+  /** ohnePv − tatsaechlich = selbst genutzter PV-Strom × Arbeitspreis + Vergütung */
+  gespart: number
+  /** davon durch selbst genutzten PV-Strom */
+  gespartSelbst: number
+}
+
+/**
+ * Energiebilanz und Geld für den Zeitraum: produziert, verbraucht, bezogen, eingespeist –
+ * und was dich der Strom ohne PV gekostet hätte.
+ */
+export function gesamtrechnung(t: Totals, b: Bilanz): Gesamtrechnung | undefined {
+  if (!t.nPv || t.pv <= 0) return undefined
+  const produziert = t.pv
+  const eingespeist = t.zeP
+  const bezogen = t.bezugP
+  const selbstGenutzt = Math.max(0, produziert - eingespeist)
+  const verbrauch = bezogen + selbstGenutzt
+  const voll = (n: number) => n >= t.nPv
+  const haus = voll(t.nWrH) ? t.wrH : undefined
+  const wp = voll(t.nWp) ? t.wp : undefined
+  const wb = voll(t.nWb) ? t.wb : undefined
+  const verluste = haus !== undefined && wp !== undefined && wb !== undefined ? verbrauch - haus - wp - wb : undefined
+  const ohnePv = b.kosten + t.ersparnis
+  const tatsaechlich = b.kosten - b.verguetung
+  return {
+    abdeckung: t.days ? t.nPv / t.days : 0,
+    produziert, eingespeist, bezogen, selbstGenutzt, verbrauch, haus, wp, wb, verluste,
+    autarkie: verbrauch > 0 ? 1 - bezogen / verbrauch : 0,
+    eigenverbrauch: produziert > 0 ? selbstGenutzt / produziert : 0,
+    ohnePv, tatsaechlich, gespart: ohnePv - tatsaechlich, gespartSelbst: t.ersparnis,
+  }
 }
 
 /* ───────────── Vertragsende-Hinweise ───────────── */

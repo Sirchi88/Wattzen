@@ -1,5 +1,5 @@
 import { daysInMonth, parts, toDay } from '../lib/dates'
-import type { CustomCosts, FeedIn, MeterChange, Model, Reading, SplitMethod, Tariff } from '../types'
+import type { CustomCosts, FeedIn, GesamtEintrag, MeterChange, Model, Reading, SplitMethod, Tariff } from '../types'
 import { BUILTIN_IDS, customMeters } from './meters'
 
 export interface Point {
@@ -46,6 +46,34 @@ export function buildSeries(readings: Reading[], changes: MeterChange[], keys: s
       put(day, c.endOld + offsetAt(changes, key, day, false))
     }
     out[key] = [...byDay.entries()].sort((a, b) => a[0] - b[0]).map(([day, v]) => ({ day, v }))
+  }
+  return out
+}
+
+/**
+ * Einträge der Gesamtrechnung als Stützpunkte für PV-Ertrag, Hausverbrauch (WechselRichter) und Wallbox.
+ * Ist neben dem Gesamtstand auch der Wert „seit 1.1.“ bekannt, entsteht ein zusätzlicher Punkt am 1. Januar
+ * (Gesamt − Jahreswert) – so deckt schon der erste Eintrag das ganze Jahr ab.
+ */
+export function gesamtPunkte(gs: GesamtEintrag[]): Reading[] {
+  const out: Reading[] = []
+  const map: [keyof GesamtEintrag, keyof GesamtEintrag, string][] = [
+    ['pv', 'pvJahr', 'pv'],
+    ['haus', 'hausJahr', 'wrHaus'],
+    ['wb', 'wbJahr', 'wb'],
+  ]
+  for (const g of gs) {
+    const values: Reading['values'] = {}
+    const jan: Reading['values'] = {}
+    for (const [k, kj, key] of map) {
+      const v = g[k] as number | undefined
+      const j = g[kj] as number | undefined
+      if (typeof v !== 'number') continue
+      values[key] = v
+      if (typeof j === 'number' && j >= 0 && j <= v) jan[key] = v - j
+    }
+    if (Object.keys(values).length) out.push({ id: `g-${g.id}`, date: g.date, values })
+    if (Object.keys(jan).length) out.push({ id: `g1-${g.id}`, date: `${g.date.slice(0, 4)}-01-01`, values: jan })
   }
   return out
 }
@@ -167,7 +195,7 @@ const ZERO = {
   bezug: 0,
   pv: 0, wrE: 0, wrH: 0, wrI: 0, spL: 0, spE: 0, wp: 0, wb: 0, km: 0, wpW: 0,
   /** Anzahl Tage, an denen der jeweilige Wert vorliegt */
-  nPv: 0, nSp: 0, nWp: 0, nWb: 0, nWrE: 0, nKm: 0, nNoTariff: 0, nSep: 0, nImp: 0, nWpW: 0,
+  nPv: 0, nSp: 0, nWp: 0, nWb: 0, nWrE: 0, nKm: 0, nNoTariff: 0, nSep: 0, nImp: 0, nWpW: 0, nWrH: 0,
   /** Bezug / Einspeisung / Wallbox / WP nur an Tagen mit PV-, km- bzw. Wärme-Daten (für Quoten) */
   bezugP: 0, zeP: 0, wbKm: 0, wpJ: 0,
   x: 0, pvWP: 0, pvWB: 0, rest: 0,
@@ -222,7 +250,7 @@ function rates(points: Point[], start: number, end: number): Float64Array {
 export function computeDaily(m: Model): Daily {
   const customs = customMeters(m)
   const keys = [...BUILTIN_IDS, ...customs.map((c) => c.id)]
-  const series = buildSeries(m.readings, m.changes, keys)
+  const series = buildSeries([...m.readings, ...gesamtPunkte(m.gesamt ?? [])], m.changes, keys)
   const readingDays = new Set(m.readings.map((r) => toDay(r.date)))
   const zb = series.bezug
   const ze = series.einsp
@@ -261,6 +289,7 @@ export function computeDaily(m: Model): Daily {
     d.pv = val('pv')
     d.wrE = val('wrEinsp')
     d.wrH = val('wrHaus')
+    d.nWrH = +has('wrHaus')
     d.wp = val('wp')
     d.wb = val('wb')
     d.km = val('km')

@@ -1,7 +1,7 @@
 import { ArrowRight, CalendarDays } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { aggregate, kpis, type Daily } from '../calc/engine'
-import { bilanz, customBilanz, sonderSumme, sonderZeitraum } from '../calc/finance'
+import { bilanz, customBilanz, gesamtrechnung, sonderSumme, sonderZeitraum } from '../calc/finance'
 import { customMeters, meterName } from '../calc/meters'
 import { addMonths, dayOf, fmtDay, parts } from '../lib/dates'
 import { energy, num } from '../lib/format'
@@ -143,6 +143,7 @@ export function Overview({
         b={b}
         days={t.days}
         wp={t.nWp ? t.wp : undefined}
+        g={gesamtrechnung(t, b)}
       />
 
       <div className="stats">

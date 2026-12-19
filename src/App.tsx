@@ -105,6 +105,10 @@ export function App() {
               series={daily.series}
               editId={editId}
               onDone={() => go('history')}
+              openGesamt={() => {
+                setAdminPage('gesamt')
+                go('admin')
+              }}
               onSaved={() => {
                 setOvRange('last')
                 go('overview')

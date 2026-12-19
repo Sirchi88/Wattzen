@@ -1,3 +1,4 @@
+import { Sun } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 import { checkField } from '../calc/advice'
 import type { Series } from '../calc/engine'
@@ -196,12 +197,14 @@ export function EntryForm({
 }
 
 export function Entry({
-  model, series, editId, onDone, onSaved,
+  model, series, editId, onDone, onSaved, openGesamt,
 }: {
   model: Model
   series: Series
   editId?: string
   onDone: () => void
+  /** zur Eingabe der Gesamtrechnung (WechselRichter-Werte) */
+  openGesamt: () => void
   /** nach dem Speichern einer neuen Ablesung, sobald es eine Auswertung gibt */
   onSaved: () => void
 }) {
@@ -209,6 +212,11 @@ export function Entry({
   const toast = useToast()
   return (
     <section className="screen narrow has-savebar">
+      {!editId && (
+        <button type="button" className="btn gesamt-link" onClick={openGesamt}>
+          <Sun size={14} aria-hidden /> PV-Ertrag und Hausverbrauch eintragen
+        </button>
+      )}
       <EntryForm
         key={`${editId ?? 'new'}-${n}`}
         model={model}
@@ -229,6 +237,6 @@ export function Entry({
           }
         }}
       />
-    </section>
+        </section>
   )
 }

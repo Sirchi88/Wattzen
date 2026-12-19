@@ -74,6 +74,39 @@ export interface Sonderzahlung {
   notiz?: string
 }
 
+/**
+ * Eintrag für die Gesamtrechnung: Werte aus der WechselRichter-App und der Wallbox.
+ * „Gesamt“ = durchlaufender Stand seit Inbetriebnahme; „seit 1.1.“ = Jahreswert.
+ * Sind beide da, ergibt sich daraus auch der Stand am 1. Januar.
+ */
+export interface GesamtEintrag {
+  id: string
+  date: IsoDate
+  pv?: number
+  pvJahr?: number
+  haus?: number
+  hausJahr?: number
+  wb?: number
+  wbJahr?: number
+  notiz?: string
+}
+
+/** Vorjahr für die Amortisation, aus alten Abrechnungen eingetragen. */
+export interface Vorjahr {
+  id: string
+  jahr: number
+  /** PV-Ertrag kWh */
+  pv: number
+  /** Netzbezug kWh */
+  bezug: number
+  /** Einspeisung kWh */
+  einsp: number
+  /** Arbeitspreis ct/kWh */
+  ap: number
+  /** Einspeisevergütung ct/kWh */
+  ct: number
+}
+
 export interface MeterChange {
   id: string
   meter: string
@@ -271,6 +304,8 @@ export interface Model {
   abschlaege: Abschlag[]
   feedinAbschlaege: Abschlag[]
   sonderzahlungen: Sonderzahlung[]
+  gesamt: GesamtEintrag[]
+  vorjahre: Vorjahr[]
   meters: MeterConf[]
   settings: Settings
 }

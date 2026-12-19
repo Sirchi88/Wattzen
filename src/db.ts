@@ -7,7 +7,7 @@ import { parseNum } from './lib/format'
 import {
   DEFAULT_HEIZ, DEFAULT_SETTINGS,
   type Abschlag, type FeedIn, type House, type MeterChange, type MeterConf, type Model, type Reading, type Settings,
-  type Sonderzahlung, type Tariff,
+  type GesamtEintrag, type Sonderzahlung, type Tariff, type Vorjahr,
 } from './types'
 
 export interface WeatherRow {
@@ -33,6 +33,8 @@ export class WattzenDB extends Dexie {
   abschlaege!: Table<Abschlag, string>
   feedinAbschlaege!: Table<Abschlag, string>
   sonderzahlungen!: Table<Sonderzahlung, string>
+  gesamt!: Table<GesamtEintrag, string>
+  vorjahre!: Table<Vorjahr, string>
   meterChanges!: Table<MeterChange, string>
   meters!: Table<MeterConf, string>
   settings!: Table<{ key: string; value: Settings }, string>
@@ -114,6 +116,22 @@ export class WattzenDB extends Dexie {
         if (s?.value && (s.value.kwhDecimals === undefined || s.value.kwhDecimals === -1))
           await tx.table('settings').put({ key: 'main', value: { ...s.value, kwhDecimals: 2 } })
       })
+    // Version 4: Gesamtrechnung (Werte aus der WechselRichter-App) und Vorjahre für die Amortisation.
+    this.version(4).stores({
+      readings: 'id, date',
+      tariffs: 'id, from',
+      feedins: 'id, from',
+      abschlaege: 'id, from',
+      meterChanges: 'id, date',
+      settings: 'key',
+      meters: 'id',
+      feedinAbschlaege: 'id, from',
+      sonderzahlungen: 'id, date',
+      gesamt: 'id, date',
+      vorjahre: 'id, jahr',
+      weather: 'date',
+      meta: 'key',
+    })
   }
 }
 
@@ -142,19 +160,21 @@ export const withDefaults = (s?: Partial<Settings>): Settings => ({
 /** Alle Daten live aus IndexedDB. `undefined`, solange geladen wird. */
 export function useModel(): Model | undefined {
   return useLiveQuery(async () => {
-    const [readings, tariffs, feedins, abschlaege, feedinAbschlaege, sonderzahlungen, changes, meters, s] = await Promise.all([
+    const [readings, tariffs, feedins, abschlaege, feedinAbschlaege, sonderzahlungen, gesamt, vorjahre, changes, meters, s] = await Promise.all([
       db.readings.orderBy('date').toArray(),
       db.tariffs.orderBy('from').toArray(),
       db.feedins.orderBy('from').toArray(),
       db.abschlaege.orderBy('from').toArray(),
       db.feedinAbschlaege.orderBy('from').toArray(),
       db.sonderzahlungen.orderBy('date').toArray(),
+      db.gesamt.orderBy('date').toArray(),
+      db.vorjahre.orderBy('jahr').toArray(),
       db.meterChanges.orderBy('date').toArray(),
       db.meters.toArray(),
       db.settings.get('main'),
     ])
     return {
-      readings, tariffs, feedins, abschlaege, feedinAbschlaege, sonderzahlungen, changes,
+      readings, tariffs, feedins, abschlaege, feedinAbschlaege, sonderzahlungen, gesamt, vorjahre, changes,
       meters: mergeMeters(meters),
       settings: withDefaults(s?.value),
     }
@@ -192,7 +212,8 @@ export function applyTheme(theme: Settings['theme']) {
 }
 
 const DATA_TABLES = () => [
-  db.readings, db.tariffs, db.feedins, db.abschlaege, db.feedinAbschlaege, db.sonderzahlungen, db.meterChanges, db.meters,
+  db.readings, db.tariffs, db.feedins, db.abschlaege, db.feedinAbschlaege, db.sonderzahlungen, db.gesamt, db.vorjahre,
+  db.meterChanges, db.meters,
 ]
 
 /* ───────────── Datei-Ausgabe ───────────── */
@@ -212,7 +233,7 @@ export function saveFile(name: string, text: string, type: string) {
 
 interface BackupFile {
   app: 'wattzen'
-  version: 3
+  version: 4
   exportedAt: string
   readings: Reading[]
   tariffs: Tariff[]
@@ -220,6 +241,8 @@ interface BackupFile {
   abschlaege: Abschlag[]
   feedinAbschlaege: Abschlag[]
   sonderzahlungen: Sonderzahlung[]
+  gesamt: GesamtEintrag[]
+  vorjahre: Vorjahr[]
   meterChanges: MeterChange[]
   meters: MeterConf[]
   settings: Settings
@@ -227,9 +250,9 @@ interface BackupFile {
 
 export function exportJson(m: Model) {
   const file: BackupFile = {
-    app: 'wattzen', version: 3, exportedAt: new Date().toISOString(),
+    app: 'wattzen', version: 4, exportedAt: new Date().toISOString(),
     readings: m.readings, tariffs: m.tariffs, feedins: m.feedins, abschlaege: m.abschlaege,
-    feedinAbschlaege: m.feedinAbschlaege, sonderzahlungen: m.sonderzahlungen, meterChanges: m.changes, meters: m.meters, settings: m.settings,
+    feedinAbschlaege: m.feedinAbschlaege, sonderzahlungen: m.sonderzahlungen, gesamt: m.gesamt, vorjahre: m.vorjahre, meterChanges: m.changes, meters: m.meters, settings: m.settings,
   }
   saveFile(`wattzen-backup-${todayIso()}.json`, JSON.stringify(file, null, 2), 'application/json')
 }
@@ -269,6 +292,8 @@ export async function importJson(text: string): Promise<number> {
     await db.abschlaege.bulkPut(f.abschlaege ?? [])
     await db.feedinAbschlaege.bulkPut(f.feedinAbschlaege ?? [])
     await db.sonderzahlungen.bulkPut(f.sonderzahlungen ?? [])
+    await db.gesamt.bulkPut(f.gesamt ?? [])
+    await db.vorjahre.bulkPut(f.vorjahre ?? [])
     await db.meterChanges.bulkPut(f.meterChanges ?? [])
     await db.meters.bulkPut(meters)
     await db.settings.put({ key: 'main', value: { ...withDefaults(f.settings), onboarded: true } })

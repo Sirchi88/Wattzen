@@ -1,11 +1,11 @@
 import {
-  Bell, Calculator, ChevronLeft, ChevronRight, Database, Flame, Gauge, House, Info as InfoIcon, MapPin, Palette, Receipt,
+  Bell, Calculator, ChevronLeft, ChevronRight, Database, Flame, Gauge, Sigma, House, Info as InfoIcon, MapPin, Palette, Receipt,
   type LucideIcon,
 } from 'lucide-react'
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { advise } from '../calc/advice'
 import { feedInAt, tariffAt, validAt, type Daily } from '../calc/engine'
-import { contractHints } from '../calc/finance'
+import { contractHints, vorjahrNutzen } from '../calc/finance'
 import { readingReminder } from '../calc/ics'
 import { GROUPS, meterName, orderedGroups } from '../calc/meters'
 import {
@@ -14,7 +14,7 @@ import {
 import { fmtDay, MONTHS, toDay, todayIso } from '../lib/dates'
 import { eur, num, stand } from '../lib/format'
 import { DAEMMUNG, SYSTEM_NAME } from '../calc/heating'
-import { DEFAULT_FACTORS, DEFAULT_HEIZ, type Daemmung, type GroupKey, type HeizSettings, type HeizSystem, type House as HouseT, type MeterConf, type Model, type RangeTab, type Settings, type Sonderzahlung, type SplitMethod, type Tariff } from '../types'
+import { DEFAULT_FACTORS, DEFAULT_HEIZ, type Daemmung, type GesamtEintrag, type GroupKey, type HeizSettings, type HeizSystem, type House as HouseT, type MeterConf, type Model, type RangeTab, type Settings, type Sonderzahlung, type SplitMethod, type Tariff, type Vorjahr } from '../types'
 import { Confirm, Field, IconChip, NumInput, Seg, Toggle, useToast } from '../ui/bits'
 import { geocode, type Place, type WeatherState } from '../weather'
 import { contractIcs } from './cards'
@@ -22,12 +22,13 @@ import { ListEditor, type FieldDef } from './admin/ListEditor'
 import { emptyCosts, MeterEditor } from './admin/MeterEditor'
 import { Sortable } from './admin/Sortable'
 
-type Page = 'home' | 'haus' | 'zaehler' | 'tarife' | 'heizung' | 'berechnung' | 'erinnerungen' | 'darstellung' | 'daten' | 'ueber'
+type Page = 'home' | 'haus' | 'zaehler' | 'tarife' | 'gesamt' | 'heizung' | 'berechnung' | 'erinnerungen' | 'darstellung' | 'daten' | 'ueber'
 
 const PAGES: { id: Exclude<Page, 'home'>; title: string; desc: string; Icon: LucideIcon; color: string }[] = [
   { id: 'haus', title: 'Haus und Anlage', desc: 'Standort, PV, Speicher, Wärmepumpe, Haushalt', Icon: House, color: 'haus' },
   { id: 'zaehler', title: 'Zähler', desc: 'Erfassung, eigene Zähler, Reihenfolge, Zählerwechsel', Icon: Gauge, color: 'netz' },
   { id: 'tarife', title: 'Tarife und Abschläge', desc: 'Strom, Einspeisung, eigene Zähler, Vertragsende', Icon: Receipt, color: 'einsp' },
+  { id: 'gesamt', title: 'Gesamtrechnung', desc: 'PV-Ertrag, Hausverbrauch und Wallbox eintragen, Vorjahre für die Amortisation', Icon: Sigma, color: 'pv' },
   { id: 'heizung', title: 'Heizungsvergleich', desc: 'Dämmung, Jahresarbeitszahl, PV-Anteil, Preise für Öl, Gas, Pellets', Icon: Flame, color: 'wp' },
   { id: 'berechnung', title: 'Berechnung', desc: 'Aufteilung, Monatsfaktoren, Heizgrenze, Spar-Empfehlungen', Icon: Calculator, color: 'wp' },
   { id: 'erinnerungen', title: 'Erinnerungen', desc: 'Ablesen am 1., Kalender, Fällig-Punkt', Icon: Bell, color: 'pv' },
@@ -1056,6 +1057,95 @@ function HeatPage({ model }: { model: Model }) {
   )
 }
 
+/* ───────────── Gesamtrechnung ───────────── */
+
+function GesamtPage({ model }: { model: Model }) {
+  const kwh = (v?: number) => (v === undefined ? '–' : `${stand(v)} kWh`)
+  const tLast = [...model.tariffs].filter((t) => t.kind === 'haushalt').sort((a, b) => (a.from < b.from ? 1 : -1))[0]
+  const fLast = [...model.feedins].sort((a, b) => (a.from < b.from ? 1 : -1))[0]
+  const invest = (model.settings.house.investPv ?? 0) + (model.settings.house.investSpeicher ?? 0)
+  return (
+    <div className="sub">
+      <p className="help">
+        Trag hier ein, was deine WechselRichter-App und die Wallbox anzeigen – so oft du willst, z. B. einmal im Monat.
+        Netzbezug, Einspeisung und Wärmepumpe kommen aus deinen normalen Ablesungen. Daraus entsteht in der Auswertung die
+        Gesamtrechnung: produziert, verbraucht, bezogen, eingespeist und was dir die PV-Anlage gespart hat.
+      </p>
+
+      <Group
+        title="Werte aus WechselRichter und Wallbox"
+        help="„Gesamt“ ist der durchlaufende Stand seit Inbetriebnahme. Trägst du zusätzlich den Wert „seit 1.1.“ ein, kennt WATTZEN auch den Stand am 1. Januar – dann reicht ein einziger Eintrag für das ganze Jahr. Hausverbrauch laut WechselRichter ist ohne Wärmepumpe und Wallbox."
+      >
+        <ListEditor<GesamtEintrag>
+          items={[...model.gesamt].sort((a, b) => (a.date < b.date ? 1 : -1))}
+          fields={[
+            { key: 'date', label: 'Datum', type: 'date' },
+            { key: 'pv', label: 'PV-Ertrag gesamt', type: 'num', unit: 'kWh', optional: true },
+            { key: 'pvJahr', label: 'PV-Ertrag seit 1.1.', type: 'num', unit: 'kWh', optional: true },
+            { key: 'haus', label: 'Hausverbrauch gesamt', type: 'num', unit: 'kWh', optional: true },
+            { key: 'hausJahr', label: 'Hausverbrauch seit 1.1.', type: 'num', unit: 'kWh', optional: true },
+            { key: 'wb', label: 'Wallbox Zählerstand', type: 'num', unit: 'kWh', optional: true },
+            { key: 'wbJahr', label: 'Wallbox seit 1.1.', type: 'num', unit: 'kWh', optional: true },
+            { key: 'notiz', label: 'Notiz', type: 'text', optional: true },
+          ]}
+          addLabel="Werte eintragen"
+          empty="Noch keine Werte eingetragen."
+          defaults={() => ({ date: todayIso() })}
+          save={(g) => db.gesamt.put(g)}
+          remove={(g) => db.gesamt.delete(g.id)}
+          summary={(g) => (
+            <>
+              <b className="num">
+                {fmtDay(toDay(g.date))} · PV {kwh(g.pv)}
+              </b>
+              <small className="num">
+                {g.pvJahr !== undefined ? `seit 1.1.: ${stand(g.pvJahr)} kWh · ` : ''}Haus {kwh(g.haus)}
+                {g.hausJahr !== undefined ? ` (seit 1.1.: ${stand(g.hausJahr)})` : ''} · Wallbox {kwh(g.wb)}
+                {g.notiz ? ` · ${g.notiz}` : ''}
+              </small>
+            </>
+          )}
+        />
+      </Group>
+
+      <Group
+        title="Vorjahre für die Amortisation"
+        help="Aus alten Abrechnungen oder der WechselRichter-App, so genau du sie hast. Nutzen je Jahr = selbst genutzter PV-Strom (PV − Einspeisung) × Arbeitspreis + Einspeisung × Vergütung. Jahre, für die es schon Ablesungen gibt, zählen nicht doppelt."
+      >
+        {invest <= 0 && (
+          <p className="note">Für die Amortisation fehlen noch die Investitionskosten unter Meister → Haus und Anlage.</p>
+        )}
+        <ListEditor<Vorjahr>
+          items={[...model.vorjahre].sort((a, b) => b.jahr - a.jahr)}
+          fields={[
+            { key: 'jahr', label: 'Jahr', type: 'num' },
+            { key: 'pv', label: 'PV-Ertrag', type: 'num', unit: 'kWh' },
+            { key: 'bezug', label: 'Netzbezug', type: 'num', unit: 'kWh' },
+            { key: 'einsp', label: 'Einspeisung', type: 'num', unit: 'kWh' },
+            { key: 'ap', label: 'Arbeitspreis', type: 'num', unit: 'ct/kWh' },
+            { key: 'ct', label: 'Einspeisevergütung', type: 'num', unit: 'ct/kWh' },
+          ]}
+          addLabel="Vorjahr"
+          empty="Noch keine Vorjahre eingetragen."
+          defaults={() => ({ jahr: Number(todayIso().slice(0, 4)) - 1, ap: tLast?.arbeitspreis, ct: fLast?.ct })}
+          save={(v) => db.vorjahre.put({ ...v, jahr: Math.round(v.jahr) })}
+          remove={(v) => db.vorjahre.delete(v.id)}
+          summary={(v) => (
+            <>
+              <b className="num">
+                {v.jahr} · {eur(vorjahrNutzen(v))} € Nutzen
+              </b>
+              <small className="num">
+                PV {stand(v.pv)} · Bezug {stand(v.bezug)} · Einspeisung {stand(v.einsp)} kWh · {num(v.ap, 2)} ct / {num(v.ct, 2)} ct
+              </small>
+            </>
+          )}
+        />
+      </Group>
+    </div>
+  )
+}
+
 function AboutPage({ model }: { model: Model }) {
   return (
     <div className="sub about">
@@ -1110,7 +1200,8 @@ export function Admin({
 
   if (page === 'home') {
     const groups: Exclude<Page, 'home'>[][] = [
-      ['haus', 'zaehler', 'tarife', 'heizung'],
+      ['haus', 'zaehler', 'tarife'],
+      ['gesamt', 'heizung'],
       ['berechnung', 'erinnerungen', 'darstellung'],
       ['daten', 'ueber'],
     ]
@@ -1164,6 +1255,7 @@ export function Admin({
           {page === 'daten' && <DataPage model={model} />}
           {page === 'ueber' && <AboutPage model={model} />}
           {page === 'heizung' && <HeatPage model={model} />}
+          {page === 'gesamt' && <GesamtPage model={model} />}
         </>
       )}
     </section>

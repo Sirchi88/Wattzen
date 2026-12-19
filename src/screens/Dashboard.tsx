@@ -1,6 +1,7 @@
+import { ArrowRight } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { aggregate, aggregateCustom, intervalExtremes, kpis, plausibilitaet, type Daily, type Totals } from '../calc/engine'
-import { bilanz, costTable, sonderSumme, sonderZeitraum } from '../calc/finance'
+import { bilanz, costTable, gesamtrechnung, sonderSumme, sonderZeitraum } from '../calc/finance'
 import { customMeters, meterName } from '../calc/meters'
 import { wpEffizienz } from '../calc/smart'
 import { addMonths, dayOf, fmtDay, fmtDayShort, MONTHS, MONTHS_LONG, parts } from '../lib/dates'
@@ -12,6 +13,7 @@ import type { WeatherState } from '../weather'
 import { useAnalysis } from './analysis'
 import { tarifInfo, BilanzDetails, ContractHints, ForecastBasis, ForecastSaldo, SaldoHero, Tile } from './cards'
 import { Compare, Flow, ForecastBars, Trend } from './charts'
+import { GesamtCard } from './GesamtCard'
 import { HeatCompare } from './HeatCompare'
 
 const TABS: { value: RangeTab; label: string }[] = [
@@ -96,6 +98,10 @@ export function Dashboard({
 
   const t = useMemo(() => aggregate(daily, range.from, range.to), [daily, range])
   const k = useMemo(() => kpis(t), [t])
+  const ges = useMemo(() => {
+    const sz = sonderZeitraum(daily, range.nominal, range.to, an.today)
+    return gesamtrechnung(t, bilanz(t, sonderSumme(model, sz.from, sz.to)))
+  }, [t, daily, range, model, an.today])
   const bil = useMemo(() => {
     const sz = sonderZeitraum(daily, range.nominal, range.to, an.today)
     return bilanz(t, sonderSumme(model, sz.from, sz.to))
@@ -204,8 +210,10 @@ export function Dashboard({
             b={bil}
             days={t.days}
             wp={t.nWp ? t.wp : undefined}
+            g={ges}
           />
           <BilanzDetails b={bil} info={tarifInfo(model, range.to - 1)} days={t.days} />
+          <GesamtCard g={ges} onEdit={() => openSettings('gesamt')} />
           {k.kostenEigene > 0 && <p className="lead">Eigene Zähler im Zeitraum: {eur(k.kostenEigene)} €</p>}
 
           {k.ev !== undefined && (
@@ -556,6 +564,8 @@ export function Dashboard({
                   rows={[
                     ['Investition', `${eur(an.amort.invest)} €`],
                     ['Nutzen bisher', `${eur(an.amort.nutzen)} €`],
+                    an.amort.vorjahre > 0 && ['davon Vorjahre (eingetragen)', `${eur(an.amort.vorjahre)} €`],
+                    ['davon gemessen', `${eur(an.amort.gemessen)} €`],
                     an.amort.geschaetzt > 0 && [
                       'davon vor der ersten Ablesung',
                       <>
@@ -570,7 +580,18 @@ export function Dashboard({
                   ]}
                 />
               </div>
-              <p className="fineprint">Nutzen = Ersparnis durch Eigenverbrauch + Einspeisevergütung. Die Zeit vor der ersten Ablesung ist aus dem PV-Gesamtzähler geschätzt.</p>
+              <p className="fineprint">
+                Nutzen = selbst genutzter PV-Strom × Arbeitspreis + Einspeisevergütung.{' '}
+                {an.amort.vorjahre > 0
+                  ? 'Jahre vor deinen Ablesungen kommen aus den eingetragenen Vorjahren.'
+                  : an.amort.geschaetzt > 0
+                    ? 'Die Zeit vor der ersten Ablesung ist aus dem PV-Gesamtstand geschätzt – genauer wird es mit eingetragenen Vorjahren.'
+                    : ''}
+                {an.amort.ignoriert.length > 0 && ` Vorjahr ${an.amort.ignoriert.join(', ')} überschneidet sich mit gemessenen Daten und zählt nicht doppelt.`}
+              </p>
+              <button type="button" className="btn" onClick={() => openSettings('gesamt')}>
+                Vorjahre eintragen <ArrowRight size={14} aria-hidden />
+              </button>
             </Fold>
           )}
 

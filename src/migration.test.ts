@@ -3,7 +3,7 @@ import Dexie from 'dexie'
 import { describe, expect, it } from 'vitest'
 import { WattzenDB } from './db'
 
-describe('IndexedDB-Migration Version 1 → 3', () => {
+describe('IndexedDB-Migration Version 1 → 4', () => {
   it('übernimmt Ablesungen, Tarife und Einstellungen und verschiebt den Kilometerstand', async () => {
     const name = 'wattzen-migration-test'
     const v1 = new Dexie(name)
@@ -23,7 +23,7 @@ describe('IndexedDB-Migration Version 1 → 3', () => {
 
     const db = new WattzenDB(name)
     await db.open()
-    expect(db.verno).toBe(3)
+    expect(db.verno).toBe(4)
     const rs = await db.readings.orderBy('date').toArray()
     expect(rs).toHaveLength(2)
     expect(rs[0].values).toEqual({ bezug: 100, einsp: 50, wrEinsp: 70, km: 41000 })
@@ -45,6 +45,8 @@ describe('IndexedDB-Migration Version 1 → 3', () => {
     expect(rs[0].values.wrEinsp).toBe(70)
     expect(s.kwhDecimals).toBe(2)
     expect(await db.sonderzahlungen.count()).toBe(0)
+    expect(await db.gesamt.count()).toBe(0)
+    expect(await db.vorjahre.count()).toBe(0)
     db.close()
   })
 })

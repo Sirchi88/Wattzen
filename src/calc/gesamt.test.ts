@@ -1,0 +1,117 @@
+import { describe, expect, it } from 'vitest'
+import { toDay } from '../lib/dates'
+import type { GesamtEintrag } from '../types'
+import { aggregate, computeDaily, gesamtPunkte } from './engine'
+import { amortisation, bilanz, gesamtrechnung, vorjahrNutzen } from './finance'
+import { model, rd, tarif } from './testutil'
+
+// Ablesungen am Hauptzähler und an der WP; PV, Haus und Wallbox aus der Gesamtrechnung
+const readings = [
+  rd('2026-01-01', { bezug: 10000, einsp: 20000, wp: 5000 }),
+  rd('2026-12-01', { bezug: 13000, einsp: 26000, wp: 7500 }),
+]
+// Am 1.12.: PV gesamt 40.000 (seit 1.1.: 9.500), Haus gesamt 20.000 (seit 1.1.: 2.600), Wallbox 6.000 (seit 1.1.: 1.200)
+const eintrag: GesamtEintrag = {
+  id: 'g', date: '2026-12-01', pv: 40000, pvJahr: 9500, haus: 20000, hausJahr: 2600, wb: 6000, wbJahr: 1200,
+}
+const m = model({
+  readings,
+  gesamt: [eintrag],
+  tariffs: [tarif('2025-01-01', 30, 15)],
+  feedins: [{ id: 'f', from: '2025-01-01', ct: 8 }],
+  s: { house: { investPv: 15000, investSpeicher: 6000, inbetrieb: '2022-06-01' } },
+})
+const daily = computeDaily(m)
+const t = aggregate(daily, toDay('2026-01-01'), toDay('2026-12-01'))
+const b = bilanz(t)
+const g = gesamtrechnung(t, b)!
+
+describe('Gesamtrechnung: Jahreswert ergibt den Stand am 1. Januar', () => {
+  it('legt einen Stützpunkt am 1.1. an (Gesamt − seit 1.1.)', () => {
+    const p = gesamtPunkte([eintrag])
+    expect(p).toHaveLength(2)
+    expect(p[1].date).toBe('2026-01-01')
+    expect(p[1].values).toEqual({ pv: 30500, wrHaus: 17400, wb: 4800 })
+  })
+
+  it('ohne Jahreswert nur der Stand am Eintragsdatum', () => {
+    expect(gesamtPunkte([{ id: 'x', date: '2026-05-01', pv: 100 }])).toHaveLength(1)
+  })
+})
+
+describe('Gesamtrechnung: Energie', () => {
+  it('produziert, eingespeist, bezogen, selbst genutzt', () => {
+    expect(g.abdeckung).toBe(1)
+    expect(g.produziert).toBeCloseTo(9500)
+    expect(g.eingespeist).toBeCloseTo(6000)
+    expect(g.bezogen).toBeCloseTo(3000)
+    expect(g.selbstGenutzt).toBeCloseTo(3500)
+  })
+
+  it('Gesamtverbrauch = Bezug + PV − Einspeisung, aufgeteilt nach Zählern', () => {
+    expect(g.verbrauch).toBeCloseTo(6500)
+    expect(g.haus).toBeCloseTo(2600)
+    expect(g.wp).toBeCloseTo(2500)
+    expect(g.wb).toBeCloseTo(1200)
+    // 6.500 − (2.600 + 2.500 + 1.200) = 200 kWh Speicher- und Messverluste
+    expect(g.verluste).toBeCloseTo(200)
+  })
+
+  it('Autarkie und Eigenverbrauch', () => {
+    expect(g.autarkie).toBeCloseTo(1 - 3000 / 6500)
+    expect(g.eigenverbrauch).toBeCloseTo(3500 / 9500)
+  })
+})
+
+describe('Gesamtrechnung: Geld', () => {
+  it('ohne PV hätte der ganze Verbrauch Arbeitspreis + Grundgebühr gekostet', () => {
+    expect(g.ohnePv).toBeCloseTo(6500 * 0.3 + b.grund)
+  })
+
+  it('tatsächlich: Bezugskosten − Vergütung; gespart = selbst genutzt × Arbeitspreis + Vergütung', () => {
+    expect(g.tatsaechlich).toBeCloseTo(3000 * 0.3 + b.grund - 6000 * 0.08)
+    expect(g.gespart).toBeCloseTo(3500 * 0.3 + 6000 * 0.08)
+    expect(g.gespartSelbst).toBeCloseTo(3500 * 0.3)
+  })
+
+  it('ein Tarif-Bonus ändert die PV-Ersparnis nicht', () => {
+    const b2 = bilanz(t, { strom: 81, einsp: 0 })
+    expect(gesamtrechnung(t, b2)!.gespart).toBeCloseTo(g.gespart)
+  })
+
+  it('ohne PV-Daten keine Gesamtrechnung', () => {
+    const m2 = model({ readings, tariffs: m.tariffs })
+    const t2 = aggregate(computeDaily(m2), toDay('2026-01-01'), toDay('2026-12-01'))
+    expect(gesamtrechnung(t2, bilanz(t2))).toBeUndefined()
+  })
+})
+
+describe('Amortisation mit Vorjahren', () => {
+  const vj = [
+    { id: 'a', jahr: 2023, pv: 9800, bezug: 3500, einsp: 6200, ap: 40, ct: 8.2 },
+    { id: 'b', jahr: 2024, pv: 9600, bezug: 3300, einsp: 6100, ap: 35, ct: 8.2 },
+    { id: 'c', jahr: 2026, pv: 9500, bezug: 3000, einsp: 6000, ap: 30, ct: 8 },
+  ]
+
+  it('Nutzen eines Vorjahres', () => {
+    expect(vorjahrNutzen(vj[0])).toBeCloseTo(3600 * 0.4 + 6200 * 0.082)
+  })
+
+  it('zählt Vorjahre vor den gemessenen Daten, überspringt Überschneidungen', () => {
+    const a = amortisation(daily, { ...m, vorjahre: vj })!
+    expect(a.invest).toBe(21000)
+    expect(a.vorjahre).toBeCloseTo(vorjahrNutzen(vj[0]) + vorjahrNutzen(vj[1]))
+    expect(a.ignoriert).toEqual([2026])
+    expect(a.geschaetzt).toBe(0)
+    expect(a.nutzen).toBeCloseTo(a.gemessen + a.vorjahre)
+    expect(a.pct).toBeCloseTo(a.nutzen / 21000)
+    expect(a.tag).toBeGreaterThan(daily.end)
+  })
+
+  it('ohne Vorjahre: Schätzung aus dem PV-Gesamtstand zu Beginn', () => {
+    const a = amortisation(daily, m)!
+    expect(a.vorjahre).toBe(0)
+    // 30.500 kWh vor dem 1.1. × Nutzen pro kWh PV im gemessenen Zeitraum
+    expect(a.geschaetzt).toBeCloseTo(30500 * (a.gemessen / 9500))
+  })
+})
