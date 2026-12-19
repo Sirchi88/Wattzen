@@ -34,6 +34,12 @@ describe('Gesamtrechnung: Jahreswert ergibt den Stand am 1. Januar', () => {
     expect(p[1].values).toEqual({ pv: 30500, wrHaus: 17400, wb: 4800 })
   })
 
+  it('Wärmepumpe mit Zählerstand und seit 1.1.', () => {
+    const p = gesamtPunkte([{ id: 'w', date: '2026-12-01', wp: 7500, wpJahr: 2500 }])
+    expect(p[0].values).toEqual({ wp: 7500 })
+    expect(p[1]).toMatchObject({ date: '2026-01-01', values: { wp: 5000 } })
+  })
+
   it('ohne Jahreswert nur der Stand am Eintragsdatum', () => {
     expect(gesamtPunkte([{ id: 'x', date: '2026-05-01', pv: 100 }])).toHaveLength(1)
   })

@@ -61,6 +61,7 @@ export function gesamtPunkte(gs: GesamtEintrag[]): Reading[] {
     ['pv', 'pvJahr', 'pv'],
     ['haus', 'hausJahr', 'wrHaus'],
     ['wb', 'wbJahr', 'wb'],
+    ['wp', 'wpJahr', 'wp'],
   ]
   for (const g of gs) {
     const values: Reading['values'] = {}

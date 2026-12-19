@@ -88,6 +88,8 @@ export interface GesamtEintrag {
   hausJahr?: number
   wb?: number
   wbJahr?: number
+  wp?: number
+  wpJahr?: number
   notiz?: string
 }
 

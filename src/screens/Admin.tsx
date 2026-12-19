@@ -1068,12 +1068,12 @@ function GesamtPage({ model }: { model: Model }) {
     <div className="sub">
       <p className="help">
         Trag hier ein, was deine WechselRichter-App und die Wallbox anzeigen – so oft du willst, z. B. einmal im Monat.
-        Netzbezug, Einspeisung und Wärmepumpe kommen aus deinen normalen Ablesungen. Daraus entsteht in der Auswertung die
+        Netzbezug und Einspeisung kommen aus deinen normalen Ablesungen; die Wärmepumpe kannst du dort oder hier eintragen. Daraus entsteht in der Auswertung die
         Gesamtrechnung: produziert, verbraucht, bezogen, eingespeist und was dir die PV-Anlage gespart hat.
       </p>
 
       <Group
-        title="Werte aus WechselRichter und Wallbox"
+        title="Werte aus WechselRichter, Wärmepumpe und Wallbox"
         help="„Gesamt“ ist der durchlaufende Stand seit Inbetriebnahme. Trägst du zusätzlich den Wert „seit 1.1.“ ein, kennt WATTZEN auch den Stand am 1. Januar – dann reicht ein einziger Eintrag für das ganze Jahr. Hausverbrauch laut WechselRichter ist ohne Wärmepumpe und Wallbox."
       >
         <ListEditor<GesamtEintrag>
@@ -1084,6 +1084,8 @@ function GesamtPage({ model }: { model: Model }) {
             { key: 'pvJahr', label: 'PV-Ertrag seit 1.1.', type: 'num', unit: 'kWh', optional: true },
             { key: 'haus', label: 'Hausverbrauch gesamt', type: 'num', unit: 'kWh', optional: true },
             { key: 'hausJahr', label: 'Hausverbrauch seit 1.1.', type: 'num', unit: 'kWh', optional: true },
+            { key: 'wp', label: 'Wärmepumpe Zählerstand', type: 'num', unit: 'kWh', optional: true },
+            { key: 'wpJahr', label: 'Wärmepumpe seit 1.1.', type: 'num', unit: 'kWh', optional: true },
             { key: 'wb', label: 'Wallbox Zählerstand', type: 'num', unit: 'kWh', optional: true },
             { key: 'wbJahr', label: 'Wallbox seit 1.1.', type: 'num', unit: 'kWh', optional: true },
             { key: 'notiz', label: 'Notiz', type: 'text', optional: true },
@@ -1100,7 +1102,7 @@ function GesamtPage({ model }: { model: Model }) {
               </b>
               <small className="num">
                 {g.pvJahr !== undefined ? `seit 1.1.: ${stand(g.pvJahr)} kWh · ` : ''}Haus {kwh(g.haus)}
-                {g.hausJahr !== undefined ? ` (seit 1.1.: ${stand(g.hausJahr)})` : ''} · Wallbox {kwh(g.wb)}
+                {g.hausJahr !== undefined ? ` (seit 1.1.: ${stand(g.hausJahr)})` : ''} · WP {kwh(g.wp)} · Wallbox {kwh(g.wb)}
                 {g.notiz ? ` · ${g.notiz}` : ''}
               </small>
             </>

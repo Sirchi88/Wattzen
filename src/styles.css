@@ -2957,3 +2957,16 @@ i[class*='f-'] {
 .gesamt-link {
   align-self: flex-start;
 }
+/* Datumsfelder auf iOS nicht breiter als ihr Platz */
+input[type='date'],
+input[type='time'] {
+  display: block;
+  max-width: 100%;
+  min-width: 0;
+  -webkit-appearance: none;
+  appearance: none;
+  text-align: left;
+}
+input[type='date']::-webkit-date-and-time-value {
+  text-align: left;
+}
