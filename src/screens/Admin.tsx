@@ -14,7 +14,7 @@ import {
 import { fmtDay, MONTHS, toDay, todayIso } from '../lib/dates'
 import { eur, num, stand } from '../lib/format'
 import { DAEMMUNG, SYSTEM_NAME } from '../calc/heating'
-import { DEFAULT_FACTORS, DEFAULT_HEIZ, type Daemmung, type GesamtEintrag, type GroupKey, type HeizSettings, type HeizSystem, type House as HouseT, type MeterConf, type Model, type RangeTab, type Settings, type Sonderzahlung, type SplitMethod, type Tariff, type Vorjahr } from '../types'
+import { DEFAULT_FACTORS, DEFAULT_HEIZ, DEFAULT_SG, type Daemmung, type GesamtEintrag, type GroupKey, type HeizSettings, type HeizSystem, type House as HouseT, type MeterConf, type Model, type RangeTab, type Settings, type SgSettings, type Sonderzahlung, type SplitMethod, type Tariff, type Vorjahr } from '../types'
 import { Confirm, Field, IconChip, NumInput, Seg, Toggle, useToast } from '../ui/bits'
 import { geocode, type Place, type WeatherState } from '../weather'
 import { contractIcs } from './cards'
@@ -941,6 +941,13 @@ function HeatPage({ model }: { model: Model }) {
   const h = model.settings.heiz
   const house = model.settings.house
   const setH = (p: Partial<HeizSettings>) => void saveSettings({ heiz: { ...h, ...p } })
+  const sg = model.settings.sg
+  const setS = (p: Partial<SgSettings>) => void saveSettings({ sg: { ...sg, ...p } })
+  const pct = (label: string, v: number, on: (x: number) => void, help?: string) => (
+    <Field label={label} help={help}>
+      <NumInput value={Math.round(v * 1000) / 10} onChange={(x) => x !== undefined && on(Math.min(100, Math.max(0, x)) / 100)} unit="%" enterKeyHint="done" />
+    </Field>
+  )
   const n = (label: string, v: number, on: (x: number) => void, unit: string, help?: string) => (
     <Field label={label} help={help}>
       <NumInput value={v} onChange={(x) => x !== undefined && on(x)} unit={unit} enterKeyHint="done" />
@@ -1051,6 +1058,23 @@ function HeatPage({ model }: { model: Model }) {
         </div>
         <button type="button" className="link" onClick={() => setH({ eta: DEFAULT_HEIZ.eta, wartung: DEFAULT_HEIZ.wartung })}>
           Nutzungsgrade und Wartung zurücksetzen
+        </button>
+      </Group>
+
+      <Group
+        title="SG-Ready-Rechner"
+        help="Annahmen für die Schätzung, wie viel Wärmepumpen-Strom sich über SG-Ready in Stunden mit PV-Überschuss verschieben lässt."
+      >
+        <div className="edit-grid">
+          {pct('Nutzbarer Überschuss', sg.nutzbar, (x) => setS({ nutzbar: x }), 'Anteil der Einspeisung, der zeitlich passt, wenn die WP laufen darf')}
+          {pct('Heizung verschiebbar', sg.heizAnteil, (x) => setS({ heizAnteil: x }), 'Anteil des Heizstroms, der sich durch Vorheizen in den Mittag legen lässt')}
+          {pct('Warmwasser läuft schon tagsüber', sg.wwSchonSonne, (x) => setS({ wwSchonSonne: x }))}
+          {pct('Mehrverbrauch', sg.verlust, (x) => setS({ verlust: x }), 'Höhere Temperaturen senken die Effizienz')}
+          {n('JAZ Warmwasser', sg.jazWW, (x) => setS({ jazWW: Math.max(1, x) }), '')}
+          {n('Kosten der Nachrüstung', sg.kosten, (x) => setS({ kosten: Math.max(0, x) }), '€', 'Energiemanager, Relais, Elektriker')}
+        </div>
+        <button type="button" className="link" onClick={() => void saveSettings({ sg: DEFAULT_SG })}>
+          SG-Ready-Annahmen zurücksetzen
         </button>
       </Group>
     </div>

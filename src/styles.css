@@ -3049,3 +3049,48 @@ input[type='date']::-webkit-date-and-time-value {
 .ledger-card > .rows:not(:last-child) {
   margin-bottom: 4px;
 }
+
+/* SG-Ready-Rechner */
+.sg-months {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-bottom: 12px;
+}
+.sg-months li {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) 44px;
+  align-items: center;
+  column-gap: 10px;
+  font-size: 13.5px;
+}
+.sg-months li span {
+  color: var(--mut);
+}
+.sg-months li b {
+  text-align: right;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.sg-bar {
+  position: relative;
+  display: block;
+  height: 12px;
+}
+.sg-bar i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 4px;
+}
+.sg-netz {
+  background: var(--c-wp);
+  opacity: 0.45;
+}
+.sg-shift {
+  background: var(--acc);
+  min-width: 2px;
+}
+.sg-leg-netz { opacity: 0.45; }
+.sg-legend li {
+  grid-template-columns: 10px minmax(0, 1fr) auto;
+}

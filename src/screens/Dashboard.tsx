@@ -15,6 +15,7 @@ import { Compare, Flow, ForecastBars, Trend } from './charts'
 import { AmortCard } from './AmortCard'
 import { GesamtCard } from './GesamtCard'
 import { HeatCompare } from './HeatCompare'
+import { SgCard } from './SgCard'
 
 const TABS: { value: RangeTab; label: string }[] = [
   { value: 'last', label: 'Seit letzter Ablesung' },
@@ -567,6 +568,8 @@ export function Dashboard({
             clim={an.clim}
             openSettings={() => openSettings('heizung')}
           />
+
+          <SgCard model={model} daily={daily} openSettings={() => openSettings('heizung')} />
         </div>
       )}
     </section>

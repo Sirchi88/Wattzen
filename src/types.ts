@@ -220,6 +220,24 @@ export const DEFAULT_HEIZ: HeizSettings = {
   systeme: ['oelAlt', 'oelNeu', 'gas', 'pellets', 'fernwaerme'],
 }
 
+/** Annahmen für den SG-Ready-Rechner (WP-Strom in Sonnenstunden verschieben). */
+export interface SgSettings {
+  /** Anteil der Einspeisung, den die WP zeitlich und leistungsmäßig nutzen kann */
+  nutzbar: number
+  /** Anteil des Heizstroms, der sich per Sollwertanhebung in die Mittagsstunden verschieben lässt */
+  heizAnteil: number
+  /** Anteil des Warmwassers, der heute schon in Sonnenstunden läuft */
+  wwSchonSonne: number
+  /** Mehrverbrauch durch höhere Temperaturen beim Vorheizen */
+  verlust: number
+  /** Arbeitszahl beim Warmwasser */
+  jazWW: number
+  /** Nachrüstkosten (Verdrahtung, Relais, ggf. Energiemanager), € */
+  kosten: number
+}
+
+export const DEFAULT_SG: SgSettings = { nutzbar: 0.6, heizAnteil: 0.3, wwSchonSonne: 0.3, verlust: 0.15, jazWW: 2.6, kosten: 400 }
+
 export interface Settings {
   onboarded: boolean
   showTime: boolean
@@ -264,6 +282,7 @@ export interface Settings {
   /** Weggewischte Hinweise: Schlüssel → Datum */
   dismissed: Record<string, IsoDate>
   heiz: HeizSettings
+  sg: SgSettings
 }
 
 export const DEFAULT_FACTORS = [0, 0, 0.3, 0.6, 1, 1, 1, 1, 0.6, 0.3, 0, 0]
@@ -296,6 +315,7 @@ export const DEFAULT_SETTINGS: Settings = {
   contractLead: 8,
   dismissed: {},
   heiz: DEFAULT_HEIZ,
+  sg: DEFAULT_SG,
 }
 
 export interface Model {
