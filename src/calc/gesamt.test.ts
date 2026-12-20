@@ -159,6 +159,9 @@ describe('Gesamtrechnung: Prüfliste', () => {
     expect(r('pv').jahreswert).toBe(true)
     expect(r('pv').start?.quelle).toBe('jahreswert')
     expect(r('pv').zuletzt?.day).toBe(toDay('2026-12-01'))
+    // Jahreswert seit 1.1. statt durchlaufendem Stand
+    expect(r('pv').zuletzt?.jahr).toBeCloseTo(9500)
+    expect(r('bezug').zuletzt?.jahr).toBeUndefined()
     expect(r('pv').amStichtag).toBe(false)
     // PV, Haus und Wallbox brauchen keinen Stand am 1.1.
     expect(r('wrHaus').jahreswert).toBe(true)

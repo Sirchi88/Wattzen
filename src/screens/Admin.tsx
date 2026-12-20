@@ -1066,13 +1066,14 @@ function GesamtCheckCard({ model, daily, stichtag, setStichtag }: { model: Model
   const rows = gesamtCheck(model, daily, day)
   const y = stichtag.slice(0, 4)
   const fehltStart = rows.filter((r) => !r.start)
-  const fehltEnde = rows.filter((r) => !r.amStichtag)
+  const fehltWert = rows.filter((r) => !r.zuletzt)
   const quelle = { ablesung: 'Ablesung', jahreswert: 'aus „seit 1.1.“', berechnet: 'berechnet' } as const
+  const fmt = (v: number) => stand(Math.round(v * 100) / 100)
   return (
     <section className="card ledger-card check-card" aria-label="Was für die Gesamtrechnung da ist">
       <div className="ledger-head">
         <h3 className="label">Gesamtrechnung {y}: Was ist da?</h3>
-        <Field label="Stichtag" help="Heute oder später der 31.12.">
+        <Field label="Stand bis" help="Heute oder später der 31.12.">
           <input type="date" value={stichtag} onChange={(e) => e.target.value && setStichtag(e.target.value)} />
         </Field>
       </div>
@@ -1081,7 +1082,7 @@ function GesamtCheckCard({ model, daily, stichtag, setStichtag }: { model: Model
           <tr>
             <th>Wert</th>
             <th>Stand 1.1.</th>
-            <th>{fmtDay(day).slice(0, 6)}</th>
+            <th>Aktuell</th>
           </tr>
         </thead>
         <tbody>
@@ -1091,12 +1092,12 @@ function GesamtCheckCard({ model, daily, stichtag, setStichtag }: { model: Model
               <td>
                 {r.jahreswert ? (
                   <>
-                    <span className="ok">✓</span> nicht nötig
-                    <small>Jahreswert</small>
+                    <span className="ok">✓</span> Jahreswert
+                    <small>kein Stand nötig</small>
                   </>
                 ) : r.start ? (
                   <>
-                    <span className="ok">✓</span> {stand(Math.round(r.start.v * 100) / 100)}
+                    <span className="ok">✓</span> {fmt(r.start.v)}
                     <small>{quelle[r.start.quelle]}</small>
                   </>
                 ) : (
@@ -1104,22 +1105,24 @@ function GesamtCheckCard({ model, daily, stichtag, setStichtag }: { model: Model
                 )}
               </td>
               <td>
-                {r.amStichtag ? (
-                  <span className="ok">✓ da</span>
-                ) : (
+                {r.zuletzt ? (
                   <>
-                    <span className="miss">eintragen</span>
-                    {r.zuletzt && <small>zuletzt {fmtDay(r.zuletzt.day).slice(0, 6)}</small>}
+                    <span className="ok">✓</span> {fmt(r.zuletzt.jahr ?? r.zuletzt.v)}
+                    <small>
+                      {r.jahreswert ? 'seit 1.1., ' : ''}vom {fmtDay(r.zuletzt.day).slice(0, 6)}
+                    </small>
                   </>
+                ) : (
+                  <span className="miss">fehlt</span>
                 )}
               </td>
             </tr>
           ))}
         </tbody>
       </table>
-      {fehltEnde.length > 0 && (
+      {fehltWert.length > 0 && (
         <p className="help">
-          Zum {fmtDay(day)} noch eintragen: <b className="hl">{fehltEnde.map((r) => r.name).join(', ')}</b>.
+          Noch kein Wert für {y}: <b className="hl">{fehltWert.map((r) => r.name).join(', ')}</b>.
         </p>
       )}
       {fehltStart.length > 0 && (
@@ -1128,7 +1131,11 @@ function GesamtCheckCard({ model, daily, stichtag, setStichtag }: { model: Model
           (unter „Erfassen“ mit dem Datum 1.1.).
         </p>
       )}
-      {!fehltStart.length && !fehltEnde.length && <p className="help hl">Alles da – die Gesamtrechnung {y} ist vollständig.</p>}
+      {!fehltStart.length && !fehltWert.length && (
+        <p className="help">
+          <span className="hl">Alles da.</span> Die Gesamtrechnung {y} nutzt die Werte mit dem jeweiligen Datum. Zum Jahresabschluss am 31.12. einfach noch einmal alle Werte eintragen.
+        </p>
+      )}
     </section>
   )
 }
