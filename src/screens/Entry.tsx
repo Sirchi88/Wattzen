@@ -1,4 +1,4 @@
-import { Sun } from 'lucide-react'
+import { Camera, Sun } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 import { checkField } from '../calc/advice'
 import type { Series } from '../calc/engine'
@@ -8,7 +8,9 @@ import { fmtDay, fmtDayLong, fmtDayShort, toDay, todayIso, weekday } from '../li
 import { num, signed, stand } from '../lib/format'
 import type { Model, Reading } from '../types'
 import { Days, haptic, IconChip, NumInput, useToast } from '../ui/bits'
+import { CameraReader } from '../ui/CameraReader'
 import { useKeyboardInset } from '../ui/hooks'
+import type { OcrKontext } from '../calc/ocrPick'
 
 type Vals = Record<string, number | undefined>
 
@@ -31,6 +33,8 @@ export function EntryForm({
   const [vals, setVals] = useState<Vals>(() => (editing ? { ...editing.values } : {}))
   const [tried, setTried] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [cam, setCam] = useState<string>()
+  const toast = useToast()
   const formRef = useRef<HTMLFormElement>(null)
 
   const sameDay = model.readings.find((r) => r.date === date && r.id !== editId)
@@ -142,6 +146,7 @@ export function EntryForm({
                     {f.hint && <small>{f.hint}</small>}
                   </span>
                 </label>
+                <span className="row-input">
                 <NumInput
                   id={`f-${f.id}`}
                   value={vals[f.id]}
@@ -152,6 +157,10 @@ export function EntryForm({
                   onEnter={() => focusNext(i)}
                   describedBy={subId}
                 />
+                <button type="button" className="cam-btn" onClick={() => setCam(f.id)} aria-label={`${f.name} per Kamera ablesen`}>
+                  <Camera size={18} aria-hidden />
+                </button>
+                </span>
                 <p className="row-sub" id={subId} aria-live="polite">
                   {err ? (
                     'Pflichtfeld – bitte eintragen'
@@ -176,6 +185,33 @@ export function EntryForm({
           })}
         </section>
       ))}
+
+      {cam !== undefined && (() => {
+        const f = fields.find((x) => x.id === cam)
+        if (!f) return null
+        const pts = (series[f.id] ?? []).filter((p) => p.day < day)
+        const c = valid ? checkField(series[f.id] ?? [], model.readings, model, f.id, date, undefined, ignoreId) : {}
+        let expected: number | undefined
+        if (c.prevRaw !== undefined && pts.length >= 2) {
+          const a = pts[0], b = pts[pts.length - 1]
+          const rate = b.day > a.day ? (b.v - a.v) / (b.day - a.day) : 0
+          expected = c.prevRaw + Math.max(0, rate) * Math.max(0, day - b.day)
+        }
+        const ctx: OcrKontext = { prev: c.prevRaw, expected, maxDecimals: Math.max(0, Math.min(3, f.decimals ?? 2)) }
+        return (
+          <CameraReader
+            name={f.name}
+            unit={f.unit}
+            ctx={ctx}
+            onClose={() => setCam(undefined)}
+            onResult={(v) => {
+              setVals((old) => ({ ...old, [f.id]: v }))
+              setCam(undefined)
+              toast(`${f.name}: ${stand(v)} ${f.unit} eingetragen`)
+            }}
+          />
+        )
+      })()}
 
       <p className="fineprint">* Pflichtfelder. Leere Felder sind in Ordnung – die Auswertung rechnet mit dem, was da ist.</p>
 

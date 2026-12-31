@@ -12,7 +12,18 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
-      workbox: { globPatterns: ['**/*.{js,css,html,svg,png,woff2}'] },
+      workbox: {
+        globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+        // Texterkennung (groß) erst beim ersten Gebrauch laden, dann offline aus dem Cache
+        globIgnores: ['ocr/**'],
+        runtimeCaching: [
+          {
+            urlPattern: /\/ocr\//,
+            handler: 'CacheFirst',
+            options: { cacheName: 'wattzen-ocr', expiration: { maxEntries: 10 } },
+          },
+        ],
+      },
       manifest: {
         name: 'WATTZEN',
         short_name: 'WATTZEN',
